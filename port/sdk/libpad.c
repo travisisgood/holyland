@@ -50,6 +50,7 @@
 #include "port/savestate.h"
 #include "port/hands.h"
 #include "port/cinematic.h"
+#include "port/player_ui.h"
 
 #define BUTTON_SELECT 0x0001
 #define BUTTON_L3 0x0002
@@ -522,6 +523,19 @@ static void sdl_open_first(void) {
 #endif
 
 static int use_sdl;
+
+int port_button_config_as_keys(void) {
+#ifdef KF4_HAVE_SDL
+    if (use_sdl && controller != NULL) {
+        return 0;
+    }
+#endif
+    return port_player_ui_ready();
+}
+
+void port_open_key_bindings(void) {
+    port_player_ui_open_keys();
+}
 
 /* (--record-input) at each poll: what the game reads until the next */
 static void record_poll(void) {

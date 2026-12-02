@@ -41,6 +41,9 @@ int port_player_ui_show(const char *tab_id);
 void port_player_ui_run_setup(void);
 /* (a row that hands the screen back: Report an Issue) the menu closes once the press that chose the row is done */
 void port_player_ui_close(void);
+/* (the game's System Config, its Button Config line with no controller connected: port_button_config_as_keys) the
+   menu opens on Key Bindings at the next vblank, in place of the DualShock's picture */
+void port_player_ui_open_keys(void);
 /* (any thread: a problem report's progress) a line shown over the game while the menu is closed, for ms; a newer one
    takes its place */
 void port_player_ui_notice(const char *text, unsigned ms);
@@ -84,6 +87,8 @@ static inline void port_player_ui_run_setup(void) {
 static inline void port_player_ui_vblank(void) {
 }
 static inline void port_player_ui_close(void) {
+}
+static inline void port_player_ui_open_keys(void) {
 }
 static inline void port_player_ui_notice(const char *text, unsigned ms) {
     (void)text, (void)ms;

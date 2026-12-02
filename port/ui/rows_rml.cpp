@@ -35,7 +35,27 @@ void rml_escaped(std::string &out, std::string_view text) {
 
 namespace {
 
-// A binding's slots: the chosen one marked on the focused row, the one waiting for a key lit
+// The other action a key or mouse button of action's is also bound to (one in use), else -1. A controller's buttons
+// are left out: their defaults share buttons on purpose (the d-pad swaps weapons in play and moves in the menus).
+int binding_conflict(int action, int binding) {
+    if (BINDING_KIND(binding) != BINDING_KEY && BINDING_KIND(binding) != BINDING_MOUSE) {
+        return -1;
+    }
+    for (int other = 0; other < ACTION_COUNT; other++) {
+        if (other == action || !port_controls_action_used(other)) {
+            continue;
+        }
+        for (int slot = 0; slot < BINDING_SLOTS; slot++) {
+            if (port_controls_binding(other, slot) == binding) {
+                return other;
+            }
+        }
+    }
+    return -1;
+}
+
+// A binding's slots: the chosen one marked on the focused row, the one waiting for a key lit, a key that another
+// action has too marked
 void slots_rml(std::string &out, const RowSource &rows, const MenuModel &model, int tab, int row, bool focused,
                PadFamily family) {
     for (int slot = 0; slot < rows.shape(tab, row).choice_count; slot++) {
@@ -43,12 +63,16 @@ void slots_rml(std::string &out, const RowSource &rows, const MenuModel &model, 
         out += "<slot data-slot=\"" + std::to_string(slot) + "\" class=\"";
         out += focused && slot == model.slot() ? "chosen " : "";
         out += rows.listening(tab, row, slot) ? "listening " : "";
-        out += text == "-" ? "empty" : "";
+        out += text == "-" ? "empty " : "";
+        int action = rows.row(tab, row).action;
+        out += !rows.listening(tab, row, slot) && binding_conflict(action, port_controls_binding(action, slot)) >= 0
+                   ? "conflict"
+                   : "";
         out += "\">";
         std::optional<PadButton> button;
         bool key = false; // (a key or mouse button: its picture)
         if (!rows.listening(tab, row, slot)) {
-            int binding = port_controls_binding(rows.row(tab, row).action, slot);
+            int binding = port_controls_binding(action, slot);
             button = pad_button_of_binding(binding);
             key = BINDING_KIND(binding) == BINDING_KEY || BINDING_KIND(binding) == BINDING_MOUSE;
         }
@@ -216,6 +240,22 @@ std::string help_rml(const RowSource &rows, const MenuModel &model) {
     }
     if (rows.changed_from_default(tab, row)) {
         out += "<p class=\"note\">Changed from the default.</p>";
+    }
+    if (rows.shape(tab, row).kind == RowKind::binding && r.action >= 0) {
+        for (int slot = 0; slot < BINDING_SLOTS; slot++) {
+            int binding = port_controls_binding(r.action, slot);
+            int other = binding_conflict(r.action, binding);
+            if (other < 0) {
+                continue;
+            }
+            char label[64] = "";
+            port_controls_binding_label(binding, label, sizeof(label));
+            out += "<p class=\"note\">";
+            rml_escaped(out, label);
+            out += " is also bound to ";
+            rml_escaped(out, port_controls_action_label(other));
+            out += ".</p>";
+        }
     }
     if (r.note != nullptr && r.note() != nullptr && r.note()[0] != 0) {
         out += "<p class=\"note\">";

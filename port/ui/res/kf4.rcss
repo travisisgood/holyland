@@ -400,6 +400,12 @@ row.focused slot.chosen {
 	decorator: vertical-gradient(#22324a #111a28);
 }
 
+/* a key another action has too (rows_rml.cpp; the help says which) */
+slot.conflict, row.focused slot.conflict {
+	color: #f0b49a;
+	border: 1dp #c46a4a;
+}
+
 slot.listening, row.focused slot.listening {
 	color: #f0b49a;
 	border: 1dp #c46a4a;

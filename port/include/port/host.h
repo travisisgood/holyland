@@ -199,6 +199,11 @@ int port_door_speed(void);
 int port_move_speed(void);
 int port_run_cost(void);
 int port_stamina_recovery(void);
+/* (the game's System Config, its Button Config line; port/sdk/libpad.c) port_button_config_as_keys(): 1 when the
+   line opens Holyland's Key Bindings (port_open_key_bindings) in place of the DualShock's picture: no controller is
+   connected and the player menu runs. With a controller the game's own screen shows, as on the PS2. */
+int port_button_config_as_keys(void);
+void port_open_key_bindings(void);
 /* port_auto_loot_gold(): 1 while the gold an enemy drops when the player kills it goes into his purse at once,
    with the pickup's own notice, rather than a pile to press the action button for (settings.json's
    mods.auto_loot_gold, the player menu's Gameplay tab; off by default). */
