@@ -50,7 +50,6 @@
 #include "port/savestate.h"
 #include "port/hands.h"
 #include "port/cinematic.h"
-#include "port/player_ui.h"
 
 #define BUTTON_SELECT 0x0001
 #define BUTTON_L3 0x0002
@@ -525,16 +524,19 @@ static void sdl_open_first(void) {
 static int use_sdl;
 
 int port_button_config_as_keys(void) {
+    /* a pad script is a controller: the game's own screen, so its runs stay as they were (KF4_KEYBOARD_CONFIG=1 shows
+       the keyboard's for test pictures) */
+    if (port_options.input != NULL) {
+        const char *keyboard = getenv("KF4_KEYBOARD_CONFIG");
+
+        return keyboard != NULL && keyboard[0] == '1';
+    }
 #ifdef KF4_HAVE_SDL
     if (use_sdl && controller != NULL) {
         return 0;
     }
 #endif
-    return port_player_ui_ready();
-}
-
-void port_open_key_bindings(void) {
-    port_player_ui_open_keys();
+    return 1;
 }
 
 /* (--record-input) at each poll: what the game reads until the next */

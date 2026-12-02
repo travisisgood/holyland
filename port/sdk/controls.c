@@ -100,6 +100,7 @@ static struct {
     int listen_action;           /* rebinding: the slot waiting for a press (-1: none) */
     int listen_slot;
     uint32_t listen_until;
+    int swallow_held;            /* a key was just bound: what is held does nothing until let go */
 } pc;
 
 /* ---- The actions ------------------------------------------------------------------------------ */
@@ -129,7 +130,7 @@ static const struct {
     [ACTION_PAGE_PREVIOUS] = {"page_previous", "Previous page", 0x0400},
     [ACTION_PAGE_NEXT] = {"page_next", "Next page", 0x0800},
     [ACTION_MENU_DETAILS] = {"menu_details", "Details / take off", 0x1000},
-    [ACTION_MENU_SWITCH] = {"menu_switch", "Other list (key items, all worn)", 0x8000},
+    [ACTION_MENU_SWITCH] = {"menu_switch", "Other list", 0x8000},
     /* The controller's buttons */
     [ACTION_UP] = {"up", "D-pad up", 0x0010},
     [ACTION_DOWN] = {"down", "D-pad down", 0x0040},
@@ -156,7 +157,7 @@ static const struct {
     [ACTION_RIGHT_STICK_LEFT] = {"right_stick_left", "Look stick left", 0},
     [ACTION_RIGHT_STICK_RIGHT] = {"right_stick_right", "Look stick right", 0},
     [ACTION_RUN] = {"run", "Run (hold)", 0},
-    [ACTION_CAPTURE_MOUSE] = {"capture_mouse", "Release / take back the mouse", 0},
+    [ACTION_CAPTURE_MOUSE] = {"capture_mouse", "Free the mouse", 0},
     [ACTION_QUICK_SAVE] = {"quick_save", "Save state (debugging, same build)", 0},
     [ACTION_QUICK_LOAD] = {"quick_load", "Load state (debugging, same build)", 0},
     [ACTION_GAME_SAVE] = {"game_quick_save", "Quick save", 0},
@@ -165,16 +166,16 @@ static const struct {
     [ACTION_STATE_DUMP] = {"state_dump", "Game state dump (debug)", 0},
     [ACTION_AUDIO_TAIL] = {"audio_tail", "Last 20 s of sound (debug)", 0},
     [ACTION_FLASH_RECORD] = {"flash_record", "Flash recorder: the last pictures (debug)", 0},
-    [ACTION_SHOW_FPS] = {"show_fps", "Show / hide the frame rate", 0},
-    [ACTION_STATS_PANEL] = {"stats_panel", "Show / hide the stats panel (mod)", 0},
-    [ACTION_MAP] = {"map", "Map (the automap mod)", 0},
-    [ACTION_WEAPON_SWAP] = {"weapon_swap", "Swap weapon (hands mod)", 0},
-    [ACTION_SPELL_SWAP] = {"spell_swap", "Swap spell (hands mod)", 0},
-    [ACTION_HOTKEY_NEXT] = {"hotkey_next", "Next hotkey (hands mod)", 0},
-    [ACTION_HOTKEY_PREVIOUS] = {"hotkey_previous", "Previous hotkey (hands mod)", 0},
-    [ACTION_CINEMATIC_CAMERA] = {"cinematic_camera", "Cinematic camera: fly / land (cheat)", 0},
-    [ACTION_FLY_UP] = {"fly_up", "Cinematic camera: fly up", 0},
-    [ACTION_FLY_DOWN] = {"fly_down", "Cinematic camera: fly down", 0},
+    [ACTION_SHOW_FPS] = {"show_fps", "Frame rate counter", 0},
+    [ACTION_STATS_PANEL] = {"stats_panel", "Stats panel", 0},
+    [ACTION_MAP] = {"map", "Map", 0},
+    [ACTION_WEAPON_SWAP] = {"weapon_swap", "Swap weapon", 0},
+    [ACTION_SPELL_SWAP] = {"spell_swap", "Swap spell", 0},
+    [ACTION_HOTKEY_NEXT] = {"hotkey_next", "Next hotkey", 0},
+    [ACTION_HOTKEY_PREVIOUS] = {"hotkey_previous", "Previous hotkey", 0},
+    [ACTION_CINEMATIC_CAMERA] = {"cinematic_camera", "Cinematic camera", 0},
+    [ACTION_FLY_UP] = {"fly_up", "Camera: fly up", 0},
+    [ACTION_FLY_DOWN] = {"fly_down", "Camera: fly down", 0},
 };
 
 /* The game's buttons for its functions (port_controls_set_game_buttons): the PS2's defaults until play says */
@@ -439,6 +440,27 @@ static void tables_init(void) {
 void port_controls_reset(void) {
     tables_init();
     reset_tables();
+    port_gs_glyph_keys_changed();
+}
+
+void port_controls_reset_keyboard(void) {
+    int action;
+
+    tables_init();
+    for (action = 0; action < ACTION_COUNT; action++) {
+        bindings[action][0] = default_bindings[action][0];
+        bindings[action][1] = default_bindings[action][1];
+    }
+    port_gs_glyph_keys_changed();
+}
+
+void port_controls_reset_action_keys(int action) {
+    if (action < 0 || action >= ACTION_COUNT) {
+        return;
+    }
+    tables_init();
+    bindings[action][0] = default_bindings[action][0];
+    bindings[action][1] = default_bindings[action][1];
     port_gs_glyph_keys_changed();
 }
 
@@ -898,6 +920,7 @@ void port_controls_listen_cancel(void) {
 static void listened(int binding) {
     bindings[pc.listen_action][pc.listen_slot] = binding;
     pc.listen_action = -1;
+    pc.swallow_held = 1; /* (the key just pressed does nothing until let go: port_controls_read) */
     port_gs_glyph_keys_changed();
 }
 
@@ -1267,6 +1290,16 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         pc.pad_buttons = 0;
         return;
     }
+    /* a key waited for (the game's Key Config): nothing pressed until it comes, and what is held then does nothing
+       until let go */
+    if (port_controls_listening(NULL, NULL)) {
+        pc.swallow_held = 1;
+        pc.wheel = 0;
+        pc.previous_buttons = 0;
+        pc.run = 0;
+        pc.pad_buttons = 0;
+        return;
+    }
     if (pc.focused) {
         for (bit = 1; bit <= 5; bit++) {
             if (state & SDL_BUTTON_MASK(bit)) {
@@ -1275,7 +1308,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         }
     }
     /* what was held when the overlay closed does nothing until it is let go */
-    if (pc.unblocked) {
+    if (pc.unblocked || pc.swallow_held) {
         pc.swallowed |= mouse;
     }
     /* a button held when the mode changes does nothing until it is let go: a menu's confirmation does not become
@@ -1341,9 +1374,10 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         }
     }
     held = held_keys | held_pad;
-    if (pc.unblocked) {
+    if (pc.unblocked || pc.swallow_held) {
         pc.swallowed_actions = held;
         pc.unblocked = 0;
+        pc.swallow_held = 0;
     }
     pc.swallowed_actions &= held;
     held_keys &= ~pc.swallowed_actions;

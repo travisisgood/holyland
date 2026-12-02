@@ -199,11 +199,10 @@ int port_door_speed(void);
 int port_move_speed(void);
 int port_run_cost(void);
 int port_stamina_recovery(void);
-/* (the game's System Config, its Button Config line; port/sdk/libpad.c) port_button_config_as_keys(): 1 when the
-   line opens Holyland's Key Bindings (port_open_key_bindings) in place of the DualShock's picture: no controller is
-   connected and the player menu runs. With a controller the game's own screen shows, as on the PS2. */
+/* (the game's Key Config, ui/menu_screens.c; port/sdk/libpad.c) 1 while no controller is connected: the screen is the
+   keyboard's (every key's action, in place of the DualShock's picture). With a controller the game's own, as on the
+   PS2. */
 int port_button_config_as_keys(void);
-void port_open_key_bindings(void);
 /* (port/overlay/settings.c) the game's own options and Key Config, the player's: kept in settings.json's "game"
    rather than taken from each save. port_game_prefs_get: 1 and the stored ones, 0 when none are stored yet or there
    is no settings.json (a pad script, headless: the save's own, as on the PS2). port_game_prefs_put: stores them

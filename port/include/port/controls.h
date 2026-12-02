@@ -172,6 +172,8 @@ int port_controls_binding(int action, int slot);
 void port_controls_bind(int action, int slot, int binding);
 int port_controls_is_default(int action);
 void port_controls_reset(void); /* the defaults, mouse included */
+void port_controls_reset_keyboard(void);          /* every action's keys and mouse buttons (not the controller's) */
+void port_controls_reset_action_keys(int action); /* one action's keys and mouse buttons */
 /* For people ("Space", "Mouse left", "Pad A") and for settings.json ("key:Space", "mouse:left",
    "pad:a", "trigger:lefttrigger"); 0 when the text is no binding. */
 void port_controls_binding_label(int binding, char *out, size_t size);

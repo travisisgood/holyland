@@ -157,7 +157,6 @@ struct Menu {
     bool in_setup = false;     // the setup shows, in place of the settings
     bool setup_wanted = false; // Run setup again was chosen: the setup opens once the press is done
     bool close_wanted = false; // a row asked the menu to close (Report an Issue): it closes once the press is done
-    bool keys_wanted = false;  // the game's Button Config line, with no controller: Key Bindings at the next vblank
     PointerEvents pointer;
     Rml::Context *context = nullptr;
     Rml::ElementDocument *document = nullptr;
@@ -1336,10 +1335,6 @@ extern "C" void port_player_ui_close(void) {
     menu.close_wanted = menu.ready && menu.open; // (once the press that chose it is done, as Run setup again)
 }
 
-extern "C" void port_player_ui_open_keys(void) {
-    menu.keys_wanted = menu.ready && !menu.open; // (at the next vblank, the game's press of the line done)
-}
-
 extern "C" void port_player_ui_notice(const char *text, unsigned ms) {
     std::lock_guard<std::mutex> hold(notice.lock);
     notice.text = text != nullptr ? text : "";
@@ -1377,10 +1372,6 @@ extern "C" int port_player_ui_setup_open(void) {
 
 extern "C" void port_player_ui_vblank(void) {
     take_mod_link();
-    if (menu.keys_wanted) {
-        menu.keys_wanted = false;
-        port_player_ui_show("keys:keyboard"); // (the game's own sound for the line has played)
-    }
 }
 
 extern "C" void port_player_ui_draw(int width, int height) {
