@@ -523,6 +523,10 @@ static void sdl_open_first(void) {
 
 static int use_sdl;
 
+int port_controller_connected(void) {
+    return !port_button_config_as_keys();
+}
+
 int port_button_config_as_keys(void) {
     /* a pad script is a controller: the game's own screen, so its runs stay as they were (KF4_KEYBOARD_CONFIG=1 shows
        the keyboard's for test pictures) */

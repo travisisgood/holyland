@@ -203,6 +203,8 @@ int port_stamina_recovery(void);
    keyboard's (every key's action, in place of the DualShock's picture). With a controller the game's own, as on the
    PS2. */
 int port_button_config_as_keys(void);
+/* 1 while a controller is connected (a pad script counts as one): the game's Settings show Vibration */
+int port_controller_connected(void);
 /* (port/overlay/settings.c) the game's own options and Key Config, the player's: kept in settings.json's "game"
    rather than taken from each save. port_game_prefs_get: 1 and the stored ones, 0 when none are stored yet or there
    is no settings.json (a pad script, headless: the save's own, as on the PS2). port_game_prefs_put: stores them
