@@ -257,6 +257,10 @@ std::string key_label_text(std::string_view key_name) {
             return std::string(text);
         }
     }
+    // (two keys in one, "Left|Right": the menus' hints of a pair of the d-pad's arms; each's label, five letters in all)
+    if (size_t bar = key_name.find('|'); bar != std::string_view::npos) {
+        return (key_label_text(key_name.substr(0, bar)) + key_label_text(key_name.substr(bar + 1))).substr(0, 5);
+    }
     // (the keypad's keys by their own: "Keypad 5" 5)
     constexpr std::string_view keypad = "Keypad ";
     if (key_name.substr(0, keypad.size()) == keypad) {

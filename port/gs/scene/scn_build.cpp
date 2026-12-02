@@ -273,6 +273,10 @@ public:
             const char *key = glyphs.keys[i];
             looks.keys[i].assign(key, strnlen(key, GSN_GLYPH_KEY_CHARS));
         }
+        for (size_t i = 0; i < looks.pad_keys.size(); i++) {
+            const char *key = glyphs.keys[looks.keys.size() + i];
+            looks.pad_keys[i].assign(key, strnlen(key, GSN_GLYPH_KEY_CHARS));
+        }
         finer_asked_.buttons = std::move(looks);
     }
 

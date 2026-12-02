@@ -54,8 +54,9 @@
 typedef struct GsnGlyphs {
     int style; /* GSN_GLYPHS_* */
     /* with GSN_GLYPHS_KEYBOARD: the name of the key or mouse button cross, circle, square and triangle are bound to
-       (port_controls_binding_label's), "" when none */
-    char keys[4][GSN_GLYPH_KEY_CHARS];
+       (port_controls_binding_label's), "" when none; then the menus' left and right and their previous and next page
+       (the d-pad's arms and L1, R1 in the hints) */
+    char keys[8][GSN_GLYPH_KEY_CHARS];
 } GsnGlyphs;
 /* A hint the menus draw from their hints' sheet, and the parts it is drawn in when its button is a key wider than a
    letter's or would not be round (pcr_hint_parts; port/gs/shared/button_pictures.h's HintSprite and HintPart): screen

@@ -11,8 +11,10 @@
 // - Keyboard: the key or mouse button the button is bound to, as key_pictures.h draws it, in the button's place; on
 //   the hints' sheet a key wider than a letter's is also drawn at its width in a part of the sheet the game leaves
 //   bare, which the game's sprite shows instead (hint_parts).
-// The other buttons (the d-pad's, the shoulders') are left as the disc has them. A new style is a new entry in
-// button_pictures.cpp's table.
+// The Keyboard style also draws the keys of the menus' left and right over the d-pad's arms beside the hints (Low,
+// High; a pair of them, Select and Next Page, as one key with both) and the page keys over the sheet's L1 and R1. The
+// other styles leave those as the disc has them, and every style the sheet's d-pad arms and L2, R2. A new style is a
+// new entry in button_pictures.cpp's table.
 //
 // One thread at a time: nothing kept between calls.
 #pragma once
@@ -47,6 +49,8 @@ struct ButtonLooks {
     // (the key's or mouse button's name as the controls name it, port_controls_binding_label's: "F", "Escape",
     // "Mouse left"; empty: unbound, the button left blank)
     std::array<std::string, face_button_count> keys;
+    // (the keyboard's: the menus' left, right, previous page and next page, as keys above)
+    std::array<std::string, 4> pad_keys;
 
     bool operator==(const ButtonLooks &) const = default;
     // Whether any button is drawn again

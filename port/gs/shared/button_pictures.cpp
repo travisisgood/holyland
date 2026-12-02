@@ -341,6 +341,41 @@ void draw_key_at(const Cell &cell, uint32_t x0, uint32_t y0, const KeyDrawing &k
 constexpr uint32_t hint_key_row = 240;                  // (a key's top, as a cell's)
 constexpr uint32_t hint_key_first = 61, hint_key_step = 72; // (across: 3 U and a little, so a key's edge is never read by the next one's)
 
+// The keyboard's keys over the buttons that are not face buttons: the d-pad's arms beside the hints and the sheet's
+// L1 and R1 (measured on the disc's pictures: the cells of the face buttons' grid they stand in)
+enum class PadKey : uint8_t { left, right, left_right, previous_page, next_page };
+struct PadKeyCell {
+    std::string_view picture;
+    uint16_t cell_x, cell_y;
+    PadKey key;
+};
+constexpr std::array<PadKeyCell, 6> pad_key_cells = {{
+    {"hints", 192, 101, PadKey::left_right}, // (Select: the pair is 25 texels across, 192 to 216)
+    {"hints", 192, 197, PadKey::left_right}, // (Next Page)
+    {"hints", 67, 165, PadKey::left},        // (Low)
+    {"hints", 194, 165, PadKey::right},      // (High)
+    {"sheet", 23, 23, PadKey::previous_page}, // (L1)
+    {"sheet", 69, 23, PadKey::next_page},     // (R1)
+}};
+
+// The key a PadKeyCell shows: the pair as "Left|Right" (key_label_text's two keys in one), "" when unbound
+std::string pad_key_name(const ButtonLooks &looks, PadKey key) {
+    switch (key) {
+    case PadKey::left:
+        return looks.pad_keys[0];
+    case PadKey::right:
+        return looks.pad_keys[1];
+    case PadKey::left_right:
+        return looks.pad_keys[0].empty() || looks.pad_keys[1].empty() ? std::string()
+                                                                         : looks.pad_keys[0] + "|" + looks.pad_keys[1];
+    case PadKey::previous_page:
+        return looks.pad_keys[2];
+    case PadKey::next_page:
+        return looks.pad_keys[3];
+    }
+    return std::string();
+}
+
 std::optional<FaceButton> face_button_of(const data::Button &button) {
     static constexpr std::array<std::string_view, face_button_count> names = {"cross", "circle", "square", "triangle"};
     for (size_t i = 0; i < names.size(); i++) {
@@ -435,6 +470,12 @@ uint64_t ButtonLooks::hash() const {
                 h = (h ^ uint8_t(c)) * 0x100000001b3ull;
             }
             h = (h ^ 0xFF) * 0x100000001b3ull;
+        }
+        for (const std::string &key : pad_keys) {
+            for (char c : key) {
+                h = (h ^ uint8_t(c)) * 0x100000001b3ull;
+            }
+            h = (h ^ 0xFE) * 0x100000001b3ull;
         }
     }
     return h;
@@ -557,6 +598,18 @@ bool draw_listed_buttons(size_t picture, std::span<const uint32_t> colours, uint
                 draw_key_at(cell, hint_key_first + hint_key_step * uint32_t(*face), hint_key_row,
                             KeyDrawing(key, width_u), fine, width * k);
             }
+        }
+    }
+    if (looks.style == ButtonStyle::keyboard) {
+        for (const PadKeyCell &c : pad_key_cells) {
+            const std::string key = pad_key_name(looks, c.key);
+            if (c.picture != p.name || key.empty()) {
+                continue;
+            }
+            const Cell cell = cell_at(colours, width, c.cell_x, c.cell_y);
+            // (a pair a little wider than a cell: the key over all of it)
+            const float width_u = c.key == PadKey::left_right ? 1.1f : 1.0f;
+            draw_key_at(cell, cell.x0, cell.y0, KeyDrawing(key, width_u), fine, width * k);
         }
     }
     return true;

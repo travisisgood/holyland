@@ -84,6 +84,12 @@ static void send_glyphs(int asked_glyphs) {
 
     atomic_store(&buttons_redrawn, glyphs != GSN_GLYPHS_ORIGINAL);
 
+    /* (the d-pad's arms and L1, R1 in the menus' hints: the Menus actions' keys) */
+    static const int pad_keys[4] = {ACTION_MENU_LEFT, ACTION_MENU_RIGHT, ACTION_PAGE_PREVIOUS, ACTION_PAGE_NEXT};
+
+    for (int i = 0; i < 4; i++) {
+        first_key_of(pad_keys[i], asked.keys[4 + i], sizeof(asked.keys[4 + i]));
+    }
     for (int i = 0; i < 4; i++) {
         first_key_of(faces[i], asked.keys[i], sizeof(asked.keys[i]));
         atomic_store(&face_widths_u[i], glyphs == GSN_GLYPHS_KEYBOARD ? gsr_key_width_u(asked.keys[i]) : 1.0f);
