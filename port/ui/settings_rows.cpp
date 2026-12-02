@@ -766,6 +766,32 @@ void set_door_speed(int speed) {
 bool door_speed_overridden() {
     return port_options.door_speed != port_settings.door_speed;
 }
+const Choice move_speeds[] = {{"100% (Original)", 100}, {"110%", 110}, {"125%", 125},
+                              {"150%", 150},             {"175%", 175}, {"200%", 200}};
+int get_move_speed() {
+    return port_move_speed();
+}
+void set_move_speed(int percent) {
+    port_settings.move_speed = port_options.move_speed = percent;
+    changed();
+}
+const Choice run_costs[] = {{"100% (Original)", 100}, {"75%", 75}, {"50%", 50}, {"25%", 25}, {"None", 0}};
+int get_run_cost() {
+    return port_run_cost();
+}
+void set_run_cost(int percent) {
+    port_settings.run_cost = port_options.run_cost = percent;
+    changed();
+}
+const Choice stamina_recoveries[] = {{"100% (Original)", 100}, {"125%", 125}, {"150%", 150},
+                                     {"200%", 200},             {"300%", 300}};
+int get_stamina_recovery() {
+    return port_stamina_recovery();
+}
+void set_stamina_recovery(int percent) {
+    port_settings.stamina_recovery = port_options.stamina_recovery = percent;
+    changed();
+}
 const Choice game_speeds[] = {{"1x (Original)", 100}, {"1.25x", 125}, {"1.5x", 150}, {"1.75x", 175}, {"2x", 200}};
 int get_game_speed() { // (the row's value in hundredths: the menu can only hold whole numbers)
     return (int)std::lround(port_options.game_speed * 100.0f);
@@ -1368,6 +1394,14 @@ const SettingRow gameplay_rows[] = {
      "The gameplay runs this many times faster. Music, sound, menus, and cinematics are unaffected.",
      RowKind::choice, game_speeds, {}, get_game_speed, set_game_speed, nullptr, nullptr, nullptr, nullptr,
      game_speed_overridden},
+    {"Move Speed", "How fast you walk and run, and how quickly you speed up and stop. 100% is the original.",
+     RowKind::choice, move_speeds, {}, get_move_speed, set_move_speed, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"Run Stamina Cost", "How much of the power gauge running uses up. 100% is the original.", RowKind::choice,
+     run_costs, {}, get_run_cost, set_run_cost, nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"Stamina Recovery",
+     "How fast the power gauge refills after a swing, and how soon it starts. 100% is the original.",
+     RowKind::choice, stamina_recoveries, {}, get_stamina_recovery, set_stamina_recovery, nullptr, nullptr, nullptr,
+     nullptr, nullptr},
     {"Camera Jolt on Hit", "Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.",
      RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, nullptr, jolt_overridden},
     {"Auto-Loot Gold", "Picks up gold from defeated enemies automatically.", RowKind::toggle, on_off, {},

@@ -191,6 +191,14 @@ int port_seamless_scroll(void);
    PS2's) to 8 (settings.json's mods.door_speed, the player menu's Gameplay tab, or --door-speed; 1 by default). The
    patched MapObject_UpdateOpeningDoor and MapObject_UpdateClosingDoor step a door this many times. */
 int port_door_speed(void);
+/* The movement and stamina mods (settings.json's mods, the player menu's Gameplay tab), each in percent of the
+   PS2's, 100 by default. port_move_speed(): walking and running top speed and how fast it is gained and lost
+   (Player_Move), 50 to 300. port_run_cost(): the power gauge running drains each frame (Player_Update), 0 to 100.
+   port_stamina_recovery(): how fast the power gauge refills and how much sooner it starts after a swing, 50 to
+   400. */
+int port_move_speed(void);
+int port_run_cost(void);
+int port_stamina_recovery(void);
 /* port_auto_loot_gold(): 1 while the gold an enemy drops when the player kills it goes into his purse at once,
    with the pickup's own notice, rather than a pile to press the action button for (settings.json's
    mods.auto_loot_gold, the player menu's Gameplay tab; off by default). */

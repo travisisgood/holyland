@@ -19,6 +19,7 @@
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
+                    "move_speed": 100, "run_cost": 100, "stamina_recovery": 100,
                     "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
                     "attack_tracking": 100, "sidestep_room": 100},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
@@ -89,6 +90,9 @@ PortSettings port_settings = {
     .seamless_scroll = 1,
     .frame_rate = 30,
     .door_speed = 1,
+    .move_speed = 100,
+    .run_cost = 100,
+    .stamina_recovery = 100,
     .equipped_mark = 0,
     .item_categories = 0,
     .detailed_notices = 0,
@@ -119,6 +123,20 @@ int port_door_speed(void) {
     int speed = port_options.door_speed;
 
     return speed >= 2 && speed <= 8 ? speed : 1;
+}
+
+/* (the player's movement and power gauge: src/game/player/player_update.c, via port/host.h) */
+static int percent_within(int value, int low, int high) {
+    return value < low ? low : value > high ? high : value;
+}
+int port_move_speed(void) {
+    return percent_within(port_options.move_speed, 50, 300);
+}
+int port_run_cost(void) {
+    return percent_within(port_options.run_cost, 0, 100);
+}
+int port_stamina_recovery(void) {
+    return percent_within(port_options.stamina_recovery, 50, 400);
 }
 
 /* (the game's gold drop: game/item/gold.c, via port/host.h) */
@@ -544,6 +562,10 @@ void port_settings_load(void) {
     read_controls(cJSON_GetObjectItemCaseSensitive(document, "controls"));
     s->myus_necklace = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "myus_necklace", s->myus_necklace);
     s->door_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "door_speed", s->door_speed, 1, 8);
+    s->move_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "move_speed", s->move_speed, 50, 300);
+    s->run_cost = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "run_cost", s->run_cost, 0, 100);
+    s->stamina_recovery = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "stamina_recovery",
+        s->stamina_recovery, 50, 400);
     s->game_speed = (float)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "game_speed",
         s->game_speed, PORT_GAME_SPEED_LOW, PORT_GAME_SPEED_HIGH);
     s->no_hit_jolt = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "no_hit_jolt", s->no_hit_jolt);
@@ -622,6 +644,9 @@ void port_settings_load(void) {
         port_options.auto_loot_gold = s->auto_loot_gold;
     }
     port_options.equipped_mark = s->equipped_mark; /* (no command-line switch) */
+    port_options.move_speed = s->move_speed;       /* (the same) */
+    port_options.run_cost = s->run_cost;
+    port_options.stamina_recovery = s->stamina_recovery;
     port_options.item_categories = s->item_categories; /* (no command-line switch) */
     port_options.detailed_notices = s->detailed_notices; /* (no command-line switch) */
     port_options.instant_smith = s->instant_smith;
@@ -839,6 +864,9 @@ void port_settings_save(void) {
     put(section("mods"), "myus_necklace", cJSON_CreateBool(s->myus_necklace));
     put(section("mods"), "no_hit_jolt", cJSON_CreateBool(s->no_hit_jolt));
     put(section("mods"), "door_speed", cJSON_CreateNumber(s->door_speed));
+    put(section("mods"), "move_speed", cJSON_CreateNumber(s->move_speed));
+    put(section("mods"), "run_cost", cJSON_CreateNumber(s->run_cost));
+    put(section("mods"), "stamina_recovery", cJSON_CreateNumber(s->stamina_recovery));
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));
     put(section("mods"), "equipped_mark", cJSON_CreateBool(s->equipped_mark));
     put(section("mods"), "item_categories", cJSON_CreateBool(s->item_categories));

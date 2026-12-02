@@ -175,6 +175,11 @@ typedef struct {
        PS2's) to 8 (port_door_speed()); settings.json's mods.door_speed, live from the player menu */
     int door_speed;
     int door_speed_forced; /* --door-speed: this run's, whatever settings.json says */
+    /* settings.json's mods.move_speed, mods.run_cost and mods.stamina_recovery, in percent of the PS2's
+       (port_move_speed(), port_run_cost(), port_stamina_recovery()); 100 until the settings are read */
+    int move_speed;
+    int run_cost;
+    int stamina_recovery;
     /* the gold an enemy drops when the player kills it goes into his purse at once, with the pickup's notice
        (port_auto_loot_gold()); settings.json's mods.auto_loot_gold, off by default */
     int auto_loot_gold;

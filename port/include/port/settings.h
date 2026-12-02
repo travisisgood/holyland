@@ -78,6 +78,11 @@ typedef struct {
                               pickup's notice (port_auto_loot_gold; off by default) */
     int equipped_mark;     /* the shops' and the smith's lists show " (E)" after what is equipped (port_equipped_mark;
                               on by default) */
+    int move_speed;        /* walking and running speed, and how fast it is gained and lost, in percent of the PS2's
+                              (port_move_speed; 100 by default) */
+    int run_cost;          /* the power gauge running drains, in percent of the PS2's (port_run_cost; 100) */
+    int stamina_recovery;  /* how fast the power gauge refills, and how much sooner it starts, in percent of the PS2's
+                              (port_stamina_recovery; 100) */
     int item_categories;   /* the menu's Item line lists categories first (port_item_categories; off by default) */
     int detailed_notices;  /* notices say what changed (port_detailed_notices; off by default) */
     int attack_tracking;   /* an enemy's attack turns at you this much faster before it strikes, in hundredths, or
