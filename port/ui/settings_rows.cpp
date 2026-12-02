@@ -664,8 +664,12 @@ void set_mouse_lead(int on) {
 }
 
 // What each mouse button presses outside play: one of the face buttons or none (an ACTION_, -1 none)
-const Choice menu_presses[] = {{"Nothing", -1},          {"Cross", ACTION_CROSS},  {"Circle", ACTION_CIRCLE},
-                               {"Square", ACTION_SQUARE}, {"Triangle", ACTION_TRIANGLE}, {"Start", ACTION_START},
+const Choice menu_presses[] = {{"Nothing", -1},
+                               {"Confirm", ACTION_CROSS},
+                               {"Back", ACTION_CIRCLE},
+                               {"Other list", ACTION_SQUARE},
+                               {"Details / take off", ACTION_TRIANGLE},
+                               {"Skip / Start", ACTION_START},
                                {"Select", ACTION_SELECT}};
 int get_menu_left() {
     return port_controls_menu_mouse(0);
@@ -719,9 +723,12 @@ void reset_bindings() {
 }
 
 const char binding_help[] =
-    "Each action has two slots for keys or mouse buttons and one for a controller button.\nLeft and Right choose the "
-    "slot; Enter (or a click on it) waits for the next key or button, which goes there. Delete (or a right click) "
-    "empties the slot. F1 or five seconds stop the waiting.";
+    "Play actions work while you play; Menus actions in the menus, messages, shops and the title. So one key can do "
+    "both: Space attacks in play and switches lists in the menus. A key is marked red when two actions that work at "
+    "the same time share it.\nLeft and Right choose the slot; Enter (or a click on it) waits for the next key or "
+    "button, which goes there. Delete (or a right click) empties the slot. F1 or five seconds stop the waiting.\n"
+    "A controller uses the Controller buttons, as the PS2's: the game's own Key Config (System Config) decides what "
+    "they do.";
 
 // The section's titles, before the action they come before (port/include/port/controls.h's order)
 struct BindingGroup {
@@ -729,8 +736,13 @@ struct BindingGroup {
     const char *title;
 };
 const BindingGroup binding_groups[] = {
-    {ACTION_UP, "PS2 buttons"},   {ACTION_LEFT_STICK_UP, "Walking and looking"}, {ACTION_RUN, "Play"},
-    {ACTION_QUICK_SAVE, "Saves"}, {ACTION_GS_CAPTURE, "Debugging"}, {ACTION_SHOW_FPS, "Display and mods"},
+    {ACTION_ATTACK, "Play"},
+    {ACTION_LEFT_STICK_UP, "Walking and looking"},
+    {ACTION_CONFIRM, "Menus"},
+    {ACTION_UP, "Controller buttons (as the PS2's)"},
+    {ACTION_QUICK_SAVE, "Saves"},
+    {ACTION_GS_CAPTURE, "Debugging"},
+    {ACTION_SHOW_FPS, "Display and mods"},
     {ACTION_MOD_FIRST, "Mods' keys"},
 };
 

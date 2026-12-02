@@ -137,7 +137,7 @@ std::string controls_preview(const SetupFlow &flow, PadFamily family) {
              "Move and Strafe");
         line(out, key_glyph_rml("Mouse"), "Look");
         line(out, key_of(ACTION_RUN), "Run (Hold)");
-        line(out, key_of(ACTION_CROSS), "Interact");
+        line(out, key_of(ACTION_USE), "Interact");
     }
     out += caption("Rebind keys and buttons in F1 > Key Bindings.");
     return out + "</preview>";

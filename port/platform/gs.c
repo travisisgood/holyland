@@ -78,7 +78,8 @@ static int glyphs_drawn(int glyphs) {
 /* The buttons' style and the keys bound to the face buttons, to the renderer (main thread) */
 static void send_glyphs(int asked_glyphs) {
     int glyphs = glyphs_drawn(asked_glyphs);
-    static const int faces[4] = {ACTION_CROSS, ACTION_CIRCLE, ACTION_SQUARE, ACTION_TRIANGLE};
+    /* (the menus' hints: the keys of the Menus actions that press them) */
+    static const int faces[4] = {ACTION_CONFIRM, ACTION_BACK, ACTION_MENU_SWITCH, ACTION_MENU_DETAILS};
     GsnGlyphs asked = {.style = glyphs};
 
     atomic_store(&buttons_redrawn, glyphs != GSN_GLYPHS_ORIGINAL);

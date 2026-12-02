@@ -223,6 +223,84 @@ static void make_folders(const char *folder) {
 }
 
 /* ---- Reading ---------------------------------------------------------------------------------- */
+/* The game's own options and Key Config (port_game_prefs_get): settings.json's "game", the player's rather than
+   each save's. "options": game_options' 16 bytes, "buttons": the 14 controls' pad bits (forward_button to
+   pause_button). Absent until the game first stores them. */
+static void put(cJSON *parent, const char *key, cJSON *value);
+static cJSON *section(const char *key);
+static struct {
+    int have;
+    PortGamePrefs prefs;
+} game_prefs;
+
+int port_game_prefs_get(PortGamePrefs *prefs) {
+    if (!active || !game_prefs.have) {
+        return 0; /* (a pad script or headless run: the save's own, as on the PS2) */
+    }
+    *prefs = game_prefs.prefs;
+    return 1;
+}
+
+void port_game_prefs_put(const PortGamePrefs *prefs) {
+    if (!active || (game_prefs.have && memcmp(&game_prefs.prefs, prefs, sizeof(*prefs)) == 0)) {
+        return;
+    }
+    game_prefs.prefs = *prefs;
+    game_prefs.have = 1;
+    port_settings_changed();
+}
+
+static void read_game_prefs(const cJSON *game) {
+    const cJSON *options = cJSON_GetObjectItemCaseSensitive(game, "options");
+    const cJSON *buttons = cJSON_GetObjectItemCaseSensitive(game, "buttons");
+    PortGamePrefs prefs;
+    int i;
+
+    if (cJSON_GetArraySize(options) != 16 || cJSON_GetArraySize(buttons) != 14) {
+        return;
+    }
+    for (i = 0; i < 16; i++) {
+        const cJSON *item = cJSON_GetArrayItem(options, i);
+
+        if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > 255) {
+            return;
+        }
+        prefs.options[i] = (unsigned char)item->valuedouble;
+    }
+    for (i = 0; i < 14; i++) {
+        const cJSON *item = cJSON_GetArrayItem(buttons, i);
+
+        if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > 0xFFFF) {
+            return;
+        }
+        prefs.buttons[i] = (unsigned short)item->valuedouble;
+    }
+    game_prefs.prefs = prefs;
+    game_prefs.have = 1;
+}
+
+static void write_game_prefs(void) {
+    cJSON *game;
+    cJSON *options;
+    cJSON *buttons;
+    int i;
+
+    if (!game_prefs.have) {
+        return;
+    }
+    game = section("game");
+    options = cJSON_CreateArray();
+    buttons = cJSON_CreateArray();
+    for (i = 0; i < 16; i++) {
+        cJSON_AddItemToArray(options, cJSON_CreateNumber(game_prefs.prefs.options[i]));
+    }
+    for (i = 0; i < 14; i++) {
+        cJSON_AddItemToArray(buttons, cJSON_CreateNumber(game_prefs.prefs.buttons[i]));
+    }
+    put(game, "options", options);
+    put(game, "buttons", buttons);
+}
+
 static int read_bool(const cJSON *object, const char *key, int fallback) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, key);
 
@@ -560,6 +638,7 @@ void port_settings_load(void) {
     s->volume = (int)read_number(audio, "volume", s->volume, 0, 100);
     s->mute = read_bool(audio, "mute", s->mute);
     read_controls(cJSON_GetObjectItemCaseSensitive(document, "controls"));
+    read_game_prefs(cJSON_GetObjectItemCaseSensitive(document, "game"));
     s->myus_necklace = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "myus_necklace", s->myus_necklace);
     s->door_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "door_speed", s->door_speed, 1, 8);
     s->move_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "move_speed", s->move_speed, 50, 300);
@@ -860,6 +939,7 @@ void port_settings_save(void) {
     put(audio, "volume", cJSON_CreateNumber(s->volume));
     put(audio, "mute", cJSON_CreateBool(s->mute));
     write_controls(section("controls"));
+    write_game_prefs();
     put(section("mods"), "game_speed", cJSON_CreateNumber(s->game_speed));
     put(section("mods"), "myus_necklace", cJSON_CreateBool(s->myus_necklace));
     put(section("mods"), "no_hit_jolt", cJSON_CreateBool(s->no_hit_jolt));

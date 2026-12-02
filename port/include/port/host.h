@@ -204,6 +204,16 @@ int port_stamina_recovery(void);
    connected and the player menu runs. With a controller the game's own screen shows, as on the PS2. */
 int port_button_config_as_keys(void);
 void port_open_key_bindings(void);
+/* (port/overlay/settings.c) the game's own options and Key Config, the player's: kept in settings.json's "game"
+   rather than taken from each save. port_game_prefs_get: 1 and the stored ones, 0 when none are stored yet or there
+   is no settings.json (a pad script, headless: the save's own, as on the PS2). port_game_prefs_put: stores them
+   (written once they changed). */
+typedef struct {
+    unsigned char options[16];  /* game_options */
+    unsigned short buttons[14]; /* forward_button ... pause_button, the save's order */
+} PortGamePrefs;
+int port_game_prefs_get(PortGamePrefs *prefs);
+void port_game_prefs_put(const PortGamePrefs *prefs);
 /* port_auto_loot_gold(): 1 while the gold an enemy drops when the player kills it goes into his purse at once,
    with the pickup's own notice, rather than a pile to press the action button for (settings.json's
    mods.auto_loot_gold, the player menu's Gameplay tab; off by default). */

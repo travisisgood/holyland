@@ -33,7 +33,7 @@ index 19a0849cff5caa66c35a874b66837e6edf51cbd3..e08d71208b309dbd90d96fe0423a038f
  #ifndef NULL
  #define NULL ((void *)0)
 diff --git a/src/game/main.c b/src/game/main.c
-index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51b461e134 100644
+index 3f0568a1aceb94838d92be7376359d6377be4c3a..a22c9b253ed0936384ca2eb44aba44d3cbe53df4 100644
 --- a/src/game/main.c
 +++ b/src/game/main.c
 @@ -6,6 +6,8 @@
@@ -53,7 +53,15 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51
  void Vram_Clear(int, int);
  int SoundDriver_Init(void);
  void SoundDriver_ReleaseAll(void);
-@@ -37,7 +38,6 @@ void Packet_Init(void);
+@@ -23,6 +24,7 @@ void System_InitMemory(void);
+ void Input_Init(void);
+ void Input_SetDefaultControls(void);
+ void Game_SetDefaultOptions(void);
++void Game_ApplyPlayerPrefs(void); /* PC: core/game.c */
+ void Timer_CountOverflow(void);
+ int Timer_Setup(u32, int, int, void *);
+ void Timer_Restart(void);
+@@ -37,7 +39,6 @@ void Packet_Init(void);
  void Wobble_ResetOscillators(void);
  void Game_ProjectHazeLayers(void);
  int Timer_GetTicks(void);
@@ -61,3 +69,11 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..31e681e951171d941593a2d78feb7a51
  int TitleMenu_Run(void);
  void Movie_PlayOpening(void);
  void GameLoop_ResetSystems(int);
+@@ -57,6 +58,7 @@ int main(void) {
+     ((void (*)(int))Input_Init)(0); // match: retail passes a zero the function does not take
+     Input_SetDefaultControls();
+     Game_SetDefaultOptions();
++    Game_ApplyPlayerPrefs(); /* PC: the player's options and controls (settings.json) */
+     sceGsSyncV(0);
+     Timer_Setup(0, 0x1C1, 0xEA60, Timer_CountOverflow);
+     Timer_Restart();

@@ -42,6 +42,41 @@ PortDevice port_controls_device(void);
 
 /* ---- What can be bound ------------------------------------------------------------------------ */
 typedef enum {
+    /* Play: the game's own functions, keys and mouse only. Each presses the button the game has for it now
+       (forward_button ...: the game's controls, port_controls_set_game_buttons), and only in play. */
+    ACTION_ATTACK,
+    ACTION_MAGIC,
+    ACTION_USE,           /* use, talk, open, pick up (the game's action button; it no longer runs: Run does) */
+    ACTION_OPEN_MENU,
+    ACTION_SHORTCUT,      /* the item shortcut */
+    ACTION_PAUSE,         /* in play pauses; anywhere else Start (skips a scene, unpauses, the title's choice) */
+    ACTION_RUN,           /* running apart from the action key, keyboard and mouse only (port_controls_run_held) */
+    ACTION_CAPTURE_MOUSE, /* let the mouse go in play, or take it back (unbound by default) */
+    /* Walking and looking */
+    ACTION_LEFT_STICK_UP,
+    ACTION_LEFT_STICK_DOWN,
+    ACTION_LEFT_STICK_LEFT,
+    ACTION_LEFT_STICK_RIGHT,
+    ACTION_TURN_LEFT,     /* (play, keys only, as ACTION_ATTACK) */
+    ACTION_TURN_RIGHT,
+    ACTION_LOOK_UP,
+    ACTION_LOOK_DOWN,
+    ACTION_RIGHT_STICK_UP,
+    ACTION_RIGHT_STICK_DOWN,
+    ACTION_RIGHT_STICK_LEFT,
+    ACTION_RIGHT_STICK_RIGHT,
+    /* Menus: out of play only (the menus, messages, shops, the title), keys and mouse only, each a fixed button */
+    ACTION_CONFIRM,       /* cross */
+    ACTION_BACK,          /* circle */
+    ACTION_MENU_UP,       /* the d-pad */
+    ACTION_MENU_DOWN,
+    ACTION_MENU_LEFT,
+    ACTION_MENU_RIGHT,
+    ACTION_PAGE_PREVIOUS, /* L1 */
+    ACTION_PAGE_NEXT,     /* R1 */
+    ACTION_MENU_DETAILS,  /* triangle: a screen's details, taking off what is worn */
+    ACTION_MENU_SWITCH,   /* square: a screen's other list (key items, everything worn) */
+    /* The controller's buttons, as the PS2's: everywhere, the game's own controls deciding what they do */
     ACTION_UP,
     ACTION_DOWN,
     ACTION_LEFT,
@@ -58,17 +93,7 @@ typedef enum {
     ACTION_R3,
     ACTION_START,
     ACTION_SELECT,
-    ACTION_LEFT_STICK_UP,
-    ACTION_LEFT_STICK_DOWN,
-    ACTION_LEFT_STICK_LEFT,
-    ACTION_LEFT_STICK_RIGHT,
-    ACTION_RIGHT_STICK_UP,
-    ACTION_RIGHT_STICK_DOWN,
-    ACTION_RIGHT_STICK_LEFT,
-    ACTION_RIGHT_STICK_RIGHT,
-    ACTION_RUN,           /* running apart from the action key, keyboard and mouse only (port_controls_run_held) */
-    ACTION_CAPTURE_MOUSE, /* let the mouse go in play, or take it back (unbound by default) */
-    ACTION_QUICK_SAVE,    /* save states (port/include/port/savestate.h), the quick slot: F5, F7 */
+    ACTION_QUICK_SAVE,   /* save states (port/include/port/savestate.h), the quick slot: F5, F7 */
     ACTION_QUICK_LOAD,
     ACTION_GAME_SAVE,     /* quick saves (port/include/port/quicksave.h), any build: F2, F4 */
     ACTION_GAME_LOAD,
@@ -92,6 +117,10 @@ typedef enum {
     ACTION_COUNT
 } PortAction;
 
+/* Every action's bit in one mask (more actions than 64) */
+typedef unsigned __int128 PortActionSet;
+#define PORT_ACTION_BIT(action) ((PortActionSet)1 << (action))
+
 /* Each action has three slots: two keys or mouse buttons, and a controller button */
 #define BINDING_SLOTS 3
 #define BINDING_PAD_SLOT 2
@@ -108,11 +137,29 @@ typedef enum {
 const char *port_controls_action_label(int action); /* "Cross", "Left stick up", "Quick save" */
 const char *port_controls_action_id(int action);    /* "cross", "left_stick_up": settings.json's names */
 int port_controls_action_used(int action); /* the action means something (its mod is on) */
-/* An action's binding slots: all of them, or for Run (keys and mouse buttons only: a controller has no Run) those
-   before the controller's */
+/* An action's binding slots: all of them, or for the keyboard's own (Play, turning and looking, Menus: a controller
+   has its buttons, as the PS2's) those before the controller's */
 static inline int port_controls_action_slots(int action) {
-    return action == ACTION_RUN ? BINDING_PAD_SLOT : BINDING_SLOTS;
+    return (action >= ACTION_ATTACK && action <= ACTION_CAPTURE_MOUSE) ||
+                   (action >= ACTION_TURN_LEFT && action <= ACTION_LOOK_DOWN) ||
+                   (action >= ACTION_CONFIRM && action <= ACTION_MENU_SWITCH)
+               ? BINDING_PAD_SLOT
+               : BINDING_SLOTS;
 }
+
+/* Where an action does something, for Key Bindings' marking of a key two actions share: in play, out of play
+   (the menus), or both. A key may be both a Play and a Menus action's: Space attacks in play and switches lists in
+   the menus. */
+#define PORT_CONTEXT_PLAY 1
+#define PORT_CONTEXT_MENU 2
+int port_controls_action_context(int action);
+
+/* (the game's Player_Update, each frame in play) the game's buttons for its functions now: what the Play actions
+   press. Until the first call, the PS2's defaults (Input_SetDefaultControls). */
+typedef struct {
+    unsigned short attack, magic, action, menu, shortcut, pause;
+} GameButtons;
+void port_controls_set_game_buttons(GameButtons buttons);
 /* A mod's key: the action `action` (ACTION_MOD_FIRST ...) named id ("mod.kf4-journal.open"), labelled, bound by
    default to `binding` (port_controls_binding_parse's form, "key:B"; NULL none) */
 void port_controls_mod_action(int action, const char *id, const char *label, const char *binding);

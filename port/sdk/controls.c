@@ -88,8 +88,9 @@ static struct {
     int previous_gameplay;
     unsigned int previous_buttons;
     unsigned int swallowed;      /* mouse buttons held across a change of mode, ignored until released */
-    uint64_t previous_actions;
-    uint64_t swallowed_actions;  /* actions held when the overlay closed */
+    PortActionSet previous_actions;
+    PortActionSet swallowed_actions; /* actions held when the overlay closed, or a Play or Menus action's across a
+                                        change between play and the menus */
     int wheel;                   /* wheel movement since the last read: +1 up, -1 down */
     uint32_t tap_until[16];      /* a short press is held this long, so the game's frame sees it */
     uint32_t wheel_until[2];
@@ -107,6 +108,29 @@ static const struct {
     const char *label;
     unsigned int bit; /* libpad's button (0: a stick or the PC's own) */
 } actions[ACTION_COUNT] = {
+    /* Play (their buttons the game's: action_button) */
+    [ACTION_ATTACK] = {"attack", "Attack", 0},
+    [ACTION_MAGIC] = {"magic", "Cast magic", 0},
+    [ACTION_USE] = {"use", "Use / talk / open", 0},
+    [ACTION_OPEN_MENU] = {"open_menu", "Open the menu", 0},
+    [ACTION_SHORTCUT] = {"shortcut", "Item shortcut", 0},
+    [ACTION_PAUSE] = {"pause", "Pause / skip a scene", 0},
+    [ACTION_TURN_LEFT] = {"turn_left", "Turn left", 0},
+    [ACTION_TURN_RIGHT] = {"turn_right", "Turn right", 0},
+    [ACTION_LOOK_UP] = {"look_up", "Look up", 0},
+    [ACTION_LOOK_DOWN] = {"look_down", "Look down", 0},
+    /* Menus */
+    [ACTION_CONFIRM] = {"confirm", "Confirm", 0x4000},
+    [ACTION_BACK] = {"back", "Back", 0x2000},
+    [ACTION_MENU_UP] = {"menu_up", "Menu up", 0x0010},
+    [ACTION_MENU_DOWN] = {"menu_down", "Menu down", 0x0040},
+    [ACTION_MENU_LEFT] = {"menu_left", "Menu left", 0x0080},
+    [ACTION_MENU_RIGHT] = {"menu_right", "Menu right", 0x0020},
+    [ACTION_PAGE_PREVIOUS] = {"page_previous", "Previous page", 0x0400},
+    [ACTION_PAGE_NEXT] = {"page_next", "Next page", 0x0800},
+    [ACTION_MENU_DETAILS] = {"menu_details", "Details / take off", 0x1000},
+    [ACTION_MENU_SWITCH] = {"menu_switch", "Other list (key items, all worn)", 0x8000},
+    /* The controller's buttons */
     [ACTION_UP] = {"up", "D-pad up", 0x0010},
     [ACTION_DOWN] = {"down", "D-pad down", 0x0040},
     [ACTION_LEFT] = {"left", "D-pad left", 0x0080},
@@ -127,10 +151,10 @@ static const struct {
     [ACTION_LEFT_STICK_DOWN] = {"left_stick_down", "Walk back", 0},
     [ACTION_LEFT_STICK_LEFT] = {"left_stick_left", "Step left", 0},
     [ACTION_LEFT_STICK_RIGHT] = {"left_stick_right", "Step right", 0},
-    [ACTION_RIGHT_STICK_UP] = {"right_stick_up", "Right stick up", 0},
-    [ACTION_RIGHT_STICK_DOWN] = {"right_stick_down", "Right stick down", 0},
-    [ACTION_RIGHT_STICK_LEFT] = {"right_stick_left", "Right stick left", 0},
-    [ACTION_RIGHT_STICK_RIGHT] = {"right_stick_right", "Right stick right", 0},
+    [ACTION_RIGHT_STICK_UP] = {"right_stick_up", "Look stick up", 0},
+    [ACTION_RIGHT_STICK_DOWN] = {"right_stick_down", "Look stick down", 0},
+    [ACTION_RIGHT_STICK_LEFT] = {"right_stick_left", "Look stick left", 0},
+    [ACTION_RIGHT_STICK_RIGHT] = {"right_stick_right", "Look stick right", 0},
     [ACTION_RUN] = {"run", "Run (hold)", 0},
     [ACTION_CAPTURE_MOUSE] = {"capture_mouse", "Release / take back the mouse", 0},
     [ACTION_QUICK_SAVE] = {"quick_save", "Save state (debugging, same build)", 0},
@@ -152,6 +176,72 @@ static const struct {
     [ACTION_FLY_UP] = {"fly_up", "Cinematic camera: fly up", 0},
     [ACTION_FLY_DOWN] = {"fly_down", "Cinematic camera: fly down", 0},
 };
+
+/* The game's buttons for its functions (port_controls_set_game_buttons): the PS2's defaults until play says */
+static GameButtons game_buttons = {0x8000, 0x1000, 0x4000, 0x2000, 0x0001, 0x0008};
+
+void port_controls_set_game_buttons(GameButtons buttons) {
+    game_buttons = buttons;
+}
+
+#define PS2_START 0x0008u
+
+/* The button an action presses now: a Play action the game's button for it in play and nothing out of it, a Menus
+   action its own out of play and nothing in it, Pause the game's pause button in play and Start out of it, the
+   controller's buttons theirs everywhere */
+static unsigned int action_button(int action, int gameplay) {
+    MoveButtons move = port_walk_keys_buttons();
+
+    switch (action) {
+    case ACTION_ATTACK:
+        return gameplay ? game_buttons.attack : 0;
+    case ACTION_MAGIC:
+        return gameplay ? game_buttons.magic : 0;
+    case ACTION_USE:
+        return gameplay ? game_buttons.action : 0;
+    case ACTION_OPEN_MENU:
+        return gameplay ? game_buttons.menu : 0;
+    case ACTION_SHORTCUT:
+        return gameplay ? game_buttons.shortcut : 0;
+    case ACTION_PAUSE:
+        return gameplay ? game_buttons.pause : PS2_START;
+    case ACTION_TURN_LEFT:
+        return gameplay ? move.turn_left : 0;
+    case ACTION_TURN_RIGHT:
+        return gameplay ? move.turn_right : 0;
+    case ACTION_LOOK_UP:
+        return gameplay ? move.look_up : 0;
+    case ACTION_LOOK_DOWN:
+        return gameplay ? move.look_down : 0;
+    default:
+        if (action >= ACTION_CONFIRM && action <= ACTION_MENU_SWITCH) {
+            return gameplay ? 0 : actions[action].bit;
+        }
+        return action >= 0 && action < ACTION_COUNT ? actions[action].bit : 0;
+    }
+}
+
+int port_controls_action_context(int action) {
+    if ((action >= ACTION_ATTACK && action <= ACTION_LOOK_DOWN && action != ACTION_PAUSE)) {
+        return PORT_CONTEXT_PLAY; /* (the walk keys move the menus' cursor too: as the menus' own arrows, no matter) */
+    }
+    if (action >= ACTION_CONFIRM && action <= ACTION_MENU_SWITCH) {
+        return PORT_CONTEXT_MENU;
+    }
+    if (action == ACTION_WEAPON_SWAP || action == ACTION_SPELL_SWAP || action == ACTION_HOTKEY_NEXT ||
+        action == ACTION_HOTKEY_PREVIOUS || action == ACTION_FLY_UP || action == ACTION_FLY_DOWN) {
+        return PORT_CONTEXT_PLAY;
+    }
+    return PORT_CONTEXT_PLAY | PORT_CONTEXT_MENU;
+}
+
+/* The actions whose button changes between play and the menus (swallowed across the change) */
+static const PortActionSet context_actions =
+    (PORT_ACTION_BIT(ACTION_LOOK_DOWN + 1) - PORT_ACTION_BIT(ACTION_ATTACK)) &
+        ~(PORT_ACTION_BIT(ACTION_LEFT_STICK_UP) | PORT_ACTION_BIT(ACTION_LEFT_STICK_DOWN) |
+          PORT_ACTION_BIT(ACTION_LEFT_STICK_LEFT) | PORT_ACTION_BIT(ACTION_LEFT_STICK_RIGHT) |
+          PORT_ACTION_BIT(ACTION_RUN) | PORT_ACTION_BIT(ACTION_CAPTURE_MOUSE)) |
+    (PORT_ACTION_BIT(ACTION_MENU_SWITCH + 1) - PORT_ACTION_BIT(ACTION_CONFIRM));
 
 /* The hands mod's key of the action, -1 none */
 static int hands_key_of(int action) {
@@ -252,25 +342,48 @@ int port_controls_action_used(int action) {
    pauses (Input_SetDefaultControls). In the menus cross chooses, circle goes back, and square and triangle do
    a screen's own things (triangle takes off what is worn). */
 static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys' given at start) */
-    [ACTION_UP] = {KEY(UP), 0, PAD(DPAD_UP)},
-    [ACTION_DOWN] = {KEY(DOWN), 0, PAD(DPAD_DOWN)},
-    [ACTION_LEFT] = {KEY(LEFT), 0, PAD(DPAD_LEFT)},
-    [ACTION_RIGHT] = {KEY(RIGHT), 0, PAD(DPAD_RIGHT)},
-    [ACTION_CROSS] = {KEY(F), MOUSE(2), PAD(SOUTH)},
-    [ACTION_CIRCLE] = {KEY(ESCAPE), KEY(TAB), PAD(EAST)},
-    [ACTION_SQUARE] = {KEY(SPACE), MOUSE(1), PAD(WEST)},
-    [ACTION_TRIANGLE] = {KEY(Q), MOUSE(3), PAD(NORTH)},
-    [ACTION_L1] = {KEY(Z), MOUSE(4), PAD(LEFT_SHOULDER)},
-    [ACTION_R1] = {KEY(C), MOUSE(5), PAD(RIGHT_SHOULDER)},
-    [ACTION_L2] = {KEY(PAGEDOWN), 0, TRIGGER(LEFT)},
-    [ACTION_R2] = {KEY(PAGEUP), 0, TRIGGER(RIGHT)},
+    /* Play and Menus: the keys and mouse buttons of before (2026-12: when they were the PS2 buttons'), each where it
+       did something */
+    [ACTION_ATTACK] = {KEY(SPACE), MOUSE(1)},
+    [ACTION_MAGIC] = {KEY(Q), MOUSE(3)},
+    [ACTION_USE] = {KEY(F), MOUSE(2)},
+    [ACTION_OPEN_MENU] = {KEY(ESCAPE), KEY(TAB)},
+    [ACTION_SHORTCUT] = {KEY(BACKSPACE)},
+    [ACTION_PAUSE] = {KEY(RETURN), KEY(P)},
+    [ACTION_TURN_LEFT] = {KEY(LEFT)},
+    [ACTION_TURN_RIGHT] = {KEY(RIGHT)},
+    [ACTION_LOOK_UP] = {KEY(PAGEUP)},
+    [ACTION_LOOK_DOWN] = {KEY(PAGEDOWN)},
+    [ACTION_CONFIRM] = {KEY(F), KEY(E)},
+    [ACTION_BACK] = {KEY(ESCAPE), KEY(TAB)},
+    [ACTION_MENU_UP] = {KEY(UP)},
+    [ACTION_MENU_DOWN] = {KEY(DOWN)},
+    [ACTION_MENU_LEFT] = {KEY(LEFT)},
+    [ACTION_MENU_RIGHT] = {KEY(RIGHT)},
+    [ACTION_PAGE_PREVIOUS] = {KEY(Z), MOUSE(4)},
+    [ACTION_PAGE_NEXT] = {KEY(C), MOUSE(5)},
+    [ACTION_MENU_DETAILS] = {KEY(Q)},
+    [ACTION_MENU_SWITCH] = {KEY(SPACE)},
+    /* The controller's buttons: the controller's only */
+    [ACTION_UP] = {0, 0, PAD(DPAD_UP)},
+    [ACTION_DOWN] = {0, 0, PAD(DPAD_DOWN)},
+    [ACTION_LEFT] = {0, 0, PAD(DPAD_LEFT)},
+    [ACTION_RIGHT] = {0, 0, PAD(DPAD_RIGHT)},
+    [ACTION_CROSS] = {0, 0, PAD(SOUTH)},
+    [ACTION_CIRCLE] = {0, 0, PAD(EAST)},
+    [ACTION_SQUARE] = {0, 0, PAD(WEST)},
+    [ACTION_TRIANGLE] = {0, 0, PAD(NORTH)},
+    [ACTION_L1] = {0, 0, PAD(LEFT_SHOULDER)},
+    [ACTION_R1] = {0, 0, PAD(RIGHT_SHOULDER)},
+    [ACTION_L2] = {0, 0, TRIGGER(LEFT)},
+    [ACTION_R2] = {0, 0, TRIGGER(RIGHT)},
     [ACTION_L3] = {0, 0, PAD(LEFT_STICK)},
     [ACTION_R3] = {0, 0, PAD(RIGHT_STICK)},
-    [ACTION_START] = {KEY(RETURN), 0, PAD(START)},
-    [ACTION_SELECT] = {KEY(BACKSPACE), 0, PAD(BACK)},
+    [ACTION_START] = {0, 0, PAD(START)},
+    [ACTION_SELECT] = {0, 0, PAD(BACK)},
     [ACTION_RUN] = {KEY(LSHIFT)},
-    [ACTION_LEFT_STICK_UP] = {KEY(W)},
-    [ACTION_LEFT_STICK_DOWN] = {KEY(S)},
+    [ACTION_LEFT_STICK_UP] = {KEY(W), KEY(UP)},
+    [ACTION_LEFT_STICK_DOWN] = {KEY(S), KEY(DOWN)},
     [ACTION_LEFT_STICK_LEFT] = {KEY(A)},
     [ACTION_LEFT_STICK_RIGHT] = {KEY(D)},
     [ACTION_RIGHT_STICK_UP] = {KEY(I)},
@@ -1000,7 +1113,7 @@ static int binding_down(int binding, const bool *keys, unsigned int mouse, SDL_G
 }
 
 /* a stick from two actions: 0x00 or 0xFF along each axis held, 0x80 otherwise */
-static int action_axis(uint64_t held, int low, int high) {
+static int action_axis(PortActionSet held, int low, int high) {
     int l = (held >> low & 1u) != 0;
     int h = (held >> high & 1u) != 0;
 
@@ -1132,10 +1245,10 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     unsigned int mouse = 0;       /* bit n: SDL's mouse button n */
     unsigned int menu = 0;        /* the mouse outside play */
     unsigned int walk = 0;        /* the walk keys' buttons (never a tap) */
-    uint64_t held_keys = 0;       /* actions, from the keyboard and mouse */
-    uint64_t held_pad = 0;        /* actions, from the controller */
-    uint64_t held;
-    uint64_t edges;
+    PortActionSet held_keys = 0;  /* actions, from the keyboard and mouse */
+    PortActionSet held_pad = 0;   /* actions, from the controller */
+    PortActionSet held;
+    PortActionSet edges;
     SDL_MouseButtonFlags state;
     float dx = 0.0f; /* (pixels, with a high-resolution mouse's fractions) */
     float dy = 0.0f;
@@ -1220,9 +1333,9 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
             }
             if (binding_down(binding, keys, mouse, controller)) {
                 if (BINDING_KIND(binding) >= BINDING_PAD) {
-                    held_pad |= (uint64_t)1 << action;
+                    held_pad |= PORT_ACTION_BIT(action);
                 } else {
-                    held_keys |= (uint64_t)1 << action;
+                    held_keys |= PORT_ACTION_BIT(action);
                 }
             }
         }
@@ -1236,12 +1349,20 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
     held_keys &= ~pc.swallowed_actions;
     held_pad &= ~pc.swallowed_actions;
     held = held_keys | held_pad;
+    /* a Play or Menus action held when play and the menus change places does nothing until let go: the key that
+       opened the menu does not go back at once, a menu's confirmation does not become an attack */
+    if (gameplay != pc.previous_gameplay) {
+        pc.swallowed_actions |= held & context_actions;
+        held_keys &= ~pc.swallowed_actions;
+        held_pad &= ~pc.swallowed_actions;
+        held = held_keys | held_pad;
+    }
     for (action = 0; action < ACTION_COUNT; action++) {
         if (held_keys >> action & 1u) {
-            pressed |= actions[action].bit;
+            pressed |= action_button(action, gameplay);
         }
         if (held_pad >> action & 1u) {
-            pad |= actions[action].bit;
+            pad |= action_button(action, gameplay);
         }
     }
     edges = held & ~pc.previous_actions;

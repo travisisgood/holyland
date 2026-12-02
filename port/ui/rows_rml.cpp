@@ -35,14 +35,16 @@ void rml_escaped(std::string &out, std::string_view text) {
 
 namespace {
 
-// The other action a key or mouse button of action's is also bound to (one in use), else -1. A controller's buttons
+// The other action a key or mouse button of action's is also bound to (one in use, working at the same time: in play,
+// in the menus), else -1. A controller's buttons
 // are left out: their defaults share buttons on purpose (the d-pad swaps weapons in play and moves in the menus).
 int binding_conflict(int action, int binding) {
     if (BINDING_KIND(binding) != BINDING_KEY && BINDING_KIND(binding) != BINDING_MOUSE) {
         return -1;
     }
     for (int other = 0; other < ACTION_COUNT; other++) {
-        if (other == action || !port_controls_action_used(other)) {
+        if (other == action || !port_controls_action_used(other) ||
+            !(port_controls_action_context(other) & port_controls_action_context(action))) {
             continue;
         }
         for (int slot = 0; slot < BINDING_SLOTS; slot++) {
