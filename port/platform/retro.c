@@ -1,4 +1,5 @@
-/* The retro look's palettes (port/include/port/retro.h): images in <data>/palettes/, read with stb_image. */
+/* The retro look's palettes (port/include/port/retro.h): the built-in ones (retro_palettes.h, written by
+   tools/make_palettes.py), then images in <data>/palettes/, read with stb_image. */
 #include <dirent.h>
 #include <math.h>
 #include <stdint.h>
@@ -8,6 +9,7 @@
 
 #include "port/retro.h"
 #include "port/settings.h"
+#include "retro_palettes.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -43,6 +45,21 @@ int port_retro_palette_load(const char *name, PortRetroPalette *out) {
     memset(out, 0, sizeof(*out));
     if (name == NULL || name[0] == '\0') {
         return 0;
+    }
+    for (size_t b = 0; b < sizeof(retro_builtin_palettes) / sizeof(retro_builtin_palettes[0]); b++) {
+        const RetroBuiltinPalette *p = &retro_builtin_palettes[b];
+        if (strcmp(p->name, name) != 0) {
+            continue;
+        }
+        for (int i = 0; i < p->count && i < PORT_RETRO_COLOURS; i++) {
+            out->rgb[i][0] = (float)((p->colours[i] >> 16) & 255) / 255.0f;
+            out->rgb[i][1] = (float)((p->colours[i] >> 8) & 255) / 255.0f;
+            out->rgb[i][2] = (float)(p->colours[i] & 255) / 255.0f;
+            out->rgb[i][3] = 1.0f;
+            oklab(out->rgb[i], out->lab[i]);
+            out->count = i + 1;
+        }
+        return out->count;
     }
     for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]) && pixels == NULL; k++) {
         int channels;
@@ -90,11 +107,15 @@ static int compare_names(const void *a, const void *b) {
 
 int port_retro_palette_list(char (*names)[64], int max) {
     char folder[1024];
+    int n = 0;
+    for (size_t b = 0; b < sizeof(retro_builtin_palettes) / sizeof(retro_builtin_palettes[0]) && n < max; b++) {
+        snprintf(names[n++], 64, "%s", retro_builtin_palettes[b].name);
+    }
+    const int builtin = n;
     snprintf(folder, sizeof(folder), "%s/palettes", port_data_dir());
     DIR *dir = opendir(folder);
-    int n = 0;
     if (dir == NULL) {
-        return 0;
+        return n;
     }
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL && n < max) {
@@ -113,6 +134,7 @@ int port_retro_palette_list(char (*names)[64], int max) {
         n += !duplicate;
     }
     closedir(dir);
-    qsort(names, (size_t)n, sizeof(names[0]), compare_names);
+    /* (the built-in ones first, in their order; the folder's after them, sorted) */
+    qsort(names + builtin, (size_t)(n - builtin), sizeof(names[0]), compare_names);
     return n;
 }

@@ -518,8 +518,10 @@ const SettingRow display_rows[] = {
      "Screen Shader.",
      RowKind::toggle, on_off, {}, get_retro, set_retro},
     {"Palette",
-     "The colours the picture is limited to: any palette image in the palettes folder of your data folder (a .png, "
-     ".bmp or .tga; each opaque colour in it is one colour).\nNone: full colour, or the Colour Levels below.",
+     "The colours the picture is limited to. Holyland: the game's own colours. Torchlight, Moonlight, Ember, Amber, "
+     "Bone and Verdant: moods made for it. The number is how many colours.\nYour own palette images (.png, .bmp or "
+     ".tga) in the palettes folder of your data folder come after them.\nNone: full colour, or the Colour Levels "
+     "below.",
      RowKind::number, {}, {0, 0, 1}, get_retro_palette, set_retro_palette, nullptr, describe_retro_palette,
      retro_shown, nullptr, nullptr, nullptr, -1, retro_palette_count},
     {"Pixel Size", "How big each pixel is, in the PS2's pixels. 1x keeps the PS2's resolution.", RowKind::number, {},

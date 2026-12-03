@@ -45,7 +45,7 @@ typedef struct {
     int crt_brightness;    /* Hyllian's CRT's brightness boost, percent, 100 to 200 (100) */
     /* The retro look (port/include/port/retro.h): the picture snapped to a palette and dithered, in blocks */
     int retro;              /* on (off) */
-    char retro_palette[64]; /* a palette image's name in <data>/palettes/, without .png; "" none (full colour) */
+    char retro_palette[64]; /* a built-in palette ("Holyland 32") or an image in <data>/palettes/ without .png; "" none */
     int retro_pixel;        /* a block's size in the game's pixels, 1 to 8 (2) */
     int retro_dither;       /* how much of each gap between two colours is dithered, percent (50) */
     int retro_pattern;      /* the dither pattern, 0 to PORT_RETRO_PATTERNS - 1 (0, Bayer 16x16) */
