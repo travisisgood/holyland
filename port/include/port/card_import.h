@@ -33,7 +33,7 @@ typedef enum {
 
 /* One save on a card */
 typedef struct {
-    int number;                             /* the card's save number, 0..PORT_SAVE_COUNT-1 */
+    int number;                             /* the card's save number, 0..PORT_CARD_SAVE_COUNT-1 */
     uint8_t record[PORT_SAVE_RECORD_SIZE];  /* what the save list shows of it (SaveInfo) */
     size_t size;                            /* the data's size (its first word) */
     uint8_t data[PORT_SAVE_DATA_MAX];
@@ -43,7 +43,7 @@ typedef struct {
 typedef struct {
     int count;   /* whole saves, in saves[0..count-1] */
     int damaged; /* saves the list names whose files are not whole: left out */
-    PortCardSave saves[PORT_SAVE_COUNT];
+    PortCardSave saves[PORT_CARD_SAVE_COUNT];
 } PortCardSaves;
 
 /* Reads the King's Field IV saves on the card at `path` (an image file or a folder card) into *saves */

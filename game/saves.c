@@ -17,12 +17,15 @@
    port_hands_save_file), and the mods' plugins are told (port_mod_save_file).
 
    Runs on the game's thread. Its state is the program's .bss, so a save state holds it. */
+#include <stdio.h>
 #include <string.h>
 
 #include "common.h"
 #include "core/game.h"
 #include "player/player.h"
 #include "save/save_card.h"
+#include "ui/menu.h"
+#include "ui/menu_draw.h"
 #include "port/automap.h"
 #include "port/hands.h"
 #include "port/mod_api.h"
@@ -67,6 +70,7 @@ typedef struct {
 
 static CardRecord cards[2];
 static SaveInfo infos[PORT_SAVE_COUNT];
+static s32 window; /* the save on the lists' first row (SaveCard_PcSave) */
 static Task task;
 static Check check;
 
@@ -524,6 +528,77 @@ s32 SaveCard_GetSavesState(void) {
         }
     }
     return 0;
+}
+
+/* ---- The lists' three rows over the saves ------------------------------------------------------- */
+/* The save and load lists (ui/trade.c, ui/menu_screens.c) show three rows, as on the card; on the PC they are a window
+   over the PORT_SAVE_COUNT saves, moved as the cursor goes past its top or bottom row. */
+#define LIST_ROWS 3
+
+extern ColorBytes menu_draw_color; /* (ui/menu_draw.c: the menus' colour and alpha now) */
+
+/* The save shown on list row `row` */
+s32 SaveCard_PcSave(s32 row) {
+    return window + row;
+}
+
+static s32 row_of(s32 save) {
+    if (save < window) {
+        window = save;
+    } else if (save >= window + LIST_ROWS) {
+        window = save - (LIST_ROWS - 1);
+    }
+    return save - window;
+}
+
+/* The cursor moved a step from list row `row` (`step` 1 down, -1 up) to the next save, round from the last to the
+   first; with `existing`, only to saves there are (the load list). The window moves to show it; returns its row
+   (`row` when there is nowhere to go). */
+s32 SaveCard_PcStep(s32 row, s32 step, s32 existing) {
+    s32 at = window + row;
+    s32 i;
+
+    for (i = 1; i <= PORT_SAVE_COUNT; i++) {
+        s32 next = ((at + step * i) % PORT_SAVE_COUNT + PORT_SAVE_COUNT) % PORT_SAVE_COUNT;
+
+        if (!existing || SaveCard_GetSaveState(next) != 0) {
+            return row_of(next);
+        }
+    }
+    return row;
+}
+
+/* A list opened: the window at the top, and the row of the first save (with `existing`, the first there is) */
+s32 SaveCard_PcFirst(s32 existing) {
+    s32 i;
+
+    window = 0;
+    for (i = 0; existing && i < PORT_SAVE_COUNT; i++) {
+        if (SaveCard_GetSaveState(i) != 0) {
+            return row_of(i);
+        }
+    }
+    return 0;
+}
+
+/* What the window shows, top right of a list ("Saves 1-3 of 5"), in the menus' letters at their alpha */
+void SaveCard_PcDrawWindow(void) {
+    char ascii[32];
+    u16 text[32];
+    GsPackedWord pen;
+    s32 i;
+
+    snprintf(ascii, sizeof(ascii), "Saves %d-%d of %d", (int)window + 1, (int)window + LIST_ROWS, PORT_SAVE_COUNT);
+    for (i = 0; ascii[i] != '\0'; i++) {
+        text[i] = (u16)(0x0800 | (ascii[i] - 0x20));
+    }
+    text[i] = 0xFFFF;
+    pen.raw = 0x0A0AAE607C307080;
+    pen.f.lo16 = 0x8800; /* (x 480, y 26 of the 640 x 224 field: beside the screen's title) */
+    pen.f.mid16 = 0x79A0;
+    MenuText_SetPen(pen);
+    MenuText_SetColor(menu_draw_color);
+    MenuText_DrawLine(text, 32);
 }
 
 s32 SaveCard_HasAnySave(void) {

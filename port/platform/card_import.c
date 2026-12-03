@@ -28,7 +28,7 @@
 #define PAGE_SIZE 512u
 #define CLUSTER_SIZE 1024u
 #define ENTRY_SIZE 512u
-#define LIST_SIZE (PORT_SAVE_COUNT * PORT_SAVE_RECORD_SIZE)
+#define LIST_SIZE (PORT_CARD_SAVE_COUNT * PORT_SAVE_RECORD_SIZE)
 #define MODE_IN_USE 0x8000u
 #define MODE_FOLDER 0x0020u
 #define MODE_FILE 0x0010u
@@ -226,7 +226,7 @@ static PortCardResult read_saves(const GameFiles *files, PortCardSaves *saves) {
     if (read_checked(files, LIST_FILE, list, LIST_SIZE) != LIST_SIZE) {
         return PORT_CARD_DAMAGED;
     }
-    for (index = 0; index < PORT_SAVE_COUNT; index++) {
+    for (index = 0; index < PORT_CARD_SAVE_COUNT; index++) {
         const uint8_t *record = list + index * PORT_SAVE_RECORD_SIZE;
         PortCardSave *save = &saves->saves[saves->count];
         uint32_t size;

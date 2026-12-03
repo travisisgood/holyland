@@ -287,11 +287,11 @@ static int write_bytes(const char *path, const uint8_t *bytes, size_t size) {
 }
 
 /* The game's list naming save 2 (index 1) with `record`, and the save's checked file; their lengths */
-static uint8_t card_list[PORT_SAVE_COUNT * PORT_SAVE_RECORD_SIZE + 0x200], card_save[PORT_SAVE_DATA_MAX + 0x400];
+static uint8_t card_list[PORT_CARD_SAVE_COUNT * PORT_SAVE_RECORD_SIZE + 0x200], card_save[PORT_SAVE_DATA_MAX + 0x400];
 static size_t card_list_length, card_save_length;
 
 static void game_files(const uint8_t *record, const uint8_t *data, size_t size, int damage) {
-    static uint8_t list[PORT_SAVE_COUNT * PORT_SAVE_RECORD_SIZE];
+    static uint8_t list[PORT_CARD_SAVE_COUNT * PORT_SAVE_RECORD_SIZE];
 
     memset(list, 0, sizeof(list));
     memcpy(list + PORT_SAVE_RECORD_SIZE, record, PORT_SAVE_RECORD_SIZE);
@@ -417,9 +417,15 @@ static void card_import(void) {
     check("goes to the first free save", port_card_save_import(&saves.saves[0]) == 0 && reads_as(1, 9, sizeof(other_data)));
     /* every save taken: nothing replaced */
     remove_all();
-    check("three other saves", port_save_write(0, other_record, other_data, sizeof(other_data)) &&
-                                   port_save_write(1, other_record, other_data, sizeof(other_data)) &&
-                                   port_save_write(2, other_record, other_data, sizeof(other_data)));
+    {
+        int taken = 1;
+        int index;
+
+        for (index = 0; index < PORT_SAVE_COUNT; index++) {
+            taken = taken && port_save_write(index, other_record, other_data, sizeof(other_data));
+        }
+        check("every save another", taken);
+    }
     check("no free save", port_card_save_slot(&saves.saves[0]) == -1 && port_card_save_import(&saves.saves[0]) == -1 &&
                               port_saves_import_card(path) == 0);
     check("none replaced", reads_as(0, 9, sizeof(other_data)) && reads_as(1, 9, sizeof(other_data)) &&

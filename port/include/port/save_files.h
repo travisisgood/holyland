@@ -1,9 +1,10 @@
-/* Save files (port/platform/save_files.c): the game's three saves as plain files on the PC.
+/* Save files (port/platform/save_files.c): the game's saves as plain files on the PC: five of them (the PS2's
+   card held three; the save and load lists show three rows at a time, game/saves.c).
 
    The PS2 game kept its saves on a memory card. On the PC there is no card: game/saves.c stands in for
    the game's card layer (save/save_card.c) and keeps each save here, in the save folder:
 
-     <data folder>/saves/save1.kf4save, save2.kf4save, save3.kf4save
+     <data folder>/saves/save1.kf4save ... save5.kf4save
 
    (--saves DIR names another folder; --saves none: no folder, saving is off, as the tests run). A file
    holds everything about its save: the line the game's save list shows of it (the 0x180-byte record, the
@@ -36,7 +37,8 @@
 extern "C" {
 #endif
 
-#define PORT_SAVE_COUNT 3
+#define PORT_SAVE_COUNT 5
+#define PORT_CARD_SAVE_COUNT 3 /* the saves a PS2 memory card's list holds (card import) */
 #define PORT_SAVE_RECORD_SIZE 0x180u
 #define PORT_SAVE_DATA_MAX 0x20000u
 

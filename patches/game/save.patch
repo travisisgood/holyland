@@ -135,7 +135,7 @@ index 0ea99f1a3f8de8c9a3a138dfc031d677c59c578f..a19dbd7dfe97096af8a1efdd92f701e8
      return 0;
  }
 diff --git a/src/game/save/save_card.h b/src/game/save/save_card.h
-index 2cc1a97e562d71a6ad1ad96c98fffa4e393db04f..1f8d850cd02783e45f5c76072c063c65d54e1c03 100644
+index 2cc1a97e562d71a6ad1ad96c98fffa4e393db04f..46b24dd1441fc8bf31cae22b302ce07e36f8b2b2 100644
 --- a/src/game/save/save_card.h
 +++ b/src/game/save/save_card.h
 @@ -67,6 +67,7 @@ typedef struct {
@@ -156,6 +156,17 @@ index 2cc1a97e562d71a6ad1ad96c98fffa4e393db04f..1f8d850cd02783e45f5c76072c063c65
  
  /* Starts the memory card library and clears both task records. Returns -1 when the library does not start. */
  s32 SaveCard_Init(void);
+@@ -191,4 +195,10 @@ s32 SaveCard_GetSavesState(void);
+ /* Tells whether the list names any save. */
+ s32 SaveCard_HasAnySave(void);
+ 
++/* PC (game/saves.c): the save and load lists' three rows, a window over the five saves */
++s32 SaveCard_PcSave(s32 row);
++s32 SaveCard_PcStep(s32 row, s32 step, s32 existing);
++s32 SaveCard_PcFirst(s32 existing);
++void SaveCard_PcDrawWindow(void);
++
+ #endif
 diff --git a/src/game/save/save_state.c b/src/game/save/save_state.c
 index 00e03a400f8d732528b8f3699a51eb9cf2e5d7cb..f952145c60302b0d29f2228f0191b749ef5ae188 100644
 --- a/src/game/save/save_state.c
