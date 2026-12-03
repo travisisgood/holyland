@@ -4,11 +4,16 @@
 // picture's texels (texelFetch, so the sampler's filter is unused). Hyllian's has a first pass too: the picture filtered
 // along each beam into an image the letterbox's width by the beams, half floats in linear light, which the second
 // reads. Every pipeline is made when the presenter opens (they are small), so none is made in play.
+//
+// The retro look (port/include/port/retro.h) is a pass before any of them: the picture into an image a texel a block,
+// snapped to a palette and dithered (shaders/screen_retro.frag), which the shader then reads in the picture's place;
+// with no screen shader on, the window shows it as it is (shaders/screen_plain.frag).
 #include "present_vk_screen.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 
 #include "shaders/screen_spirv.h"
 
@@ -16,6 +21,11 @@ namespace {
 
 #define SCREEN_DEVICE_FUNCTIONS(X)                                                                                     \
     X(vkCreateImage)                                                                                                   \
+    X(vkCreateBuffer)                                                                                                  \
+    X(vkDestroyBuffer)                                                                                                 \
+    X(vkGetBufferMemoryRequirements)                                                                                   \
+    X(vkBindBufferMemory)                                                                                              \
+    X(vkMapMemory)                                                                                                     \
     X(vkDestroyImage)                                                                                                  \
     X(vkCreateImageView)                                                                                               \
     X(vkDestroyImageView)                                                                                              \
@@ -61,6 +71,8 @@ const uint32_t MAX_SLOTS = 4;
 
 // The first pass's lines: kept linear, with more precision than the window has
 const VkFormat LINES_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+// The retro pass's blocks: display values, as the picture's
+const VkFormat RETRO_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 
 // A shader's fragment stages: the one into the window, and for a two-pass shader the one along the lines first
 struct Stages {
@@ -95,6 +107,18 @@ struct Constants {
 };
 static_assert(sizeof(Constants) == 44, "screen.glsl's ScreenConstants");
 
+// The push constants of shaders/screen_retro.frag
+struct RetroConstants {
+    float block[2];
+    float count;
+    float dither;
+    float gap;
+    float pattern;
+    float cell;
+    float levels;
+};
+static_assert(sizeof(RetroConstants) == 32, "screen_retro.frag's RetroConstants");
+
 // A slot's lines image (Hyllian's first pass), made again when the letterbox's width or the beams change
 struct Lines {
     VkImage image = VK_NULL_HANDLE;
@@ -108,6 +132,14 @@ struct Slot {
     VkDescriptorSet picture_set = VK_NULL_HANDLE; // the picture
     VkDescriptorSet lines_set = VK_NULL_HANDLE;   // its lines image
     Lines lines;
+    // the retro look's
+    VkDescriptorSet retro_in_set = VK_NULL_HANDLE;  // the picture and the palette, for the retro pass
+    VkDescriptorSet retro_out_set = VK_NULL_HANDLE; // the blocks, read in the picture's place
+    Lines blocks;
+    VkBuffer palette = VK_NULL_HANDLE; // PortRetroPalette's rgb and lab, mapped
+    VkDeviceMemory palette_memory = VK_NULL_HANDLE;
+    void *palette_map = nullptr;
+    uint32_t palette_serial = 0; // the palette written into it (0: none yet)
 };
 
 struct Drawer {
@@ -121,6 +153,12 @@ struct Drawer {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkRenderPass lines_pass = VK_NULL_HANDLE;
+    VkRenderPass retro_pass = VK_NULL_HANDLE;
+    VkDescriptorSetLayout retro_set_layout = VK_NULL_HANDLE;
+    VkDescriptorPool retro_pool = VK_NULL_HANDLE;
+    VkPipelineLayout retro_layout = VK_NULL_HANDLE;
+    VkPipeline retro_pipeline = VK_NULL_HANDLE;
+    VkPipeline plain_pipeline = VK_NULL_HANDLE; // the blocks into the window with no screen shader
     std::array<VkPipeline, PORT_SCREEN_COUNT> window_pipelines = {};
     std::array<VkPipeline, PORT_SCREEN_COUNT> lines_pipelines = {};
     Slot slots[MAX_SLOTS];
@@ -153,16 +191,16 @@ void free_lines(Lines &l) {
     l = Lines();
 }
 
-// The slot's lines image at width x height (its slot's earlier commands done: screen_vk_prepare's caller waited)
-bool fit_lines(Slot &slot, uint32_t width, uint32_t height) {
-    Lines &l = slot.lines;
+// One of the slot's images (its lines, its blocks) at width x height, of format, drawn by pass (its slot's earlier
+// commands done: screen_vk_prepare's caller waited)
+bool fit_image(Lines &l, uint32_t width, uint32_t height, VkFormat format, VkRenderPass render_pass) {
     if (l.image != VK_NULL_HANDLE && l.width == width && l.height == height) {
         return true;
     }
     free_lines(l);
     VkImageCreateInfo info = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D;
-    info.format = LINES_FORMAT;
+    info.format = format;
     info.extent = {width, height, 1};
     info.mipLevels = 1;
     info.arrayLayers = 1;
@@ -193,7 +231,7 @@ bool fit_lines(Slot &slot, uint32_t width, uint32_t height) {
     VkImageViewCreateInfo view = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.image = l.image;
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = LINES_FORMAT;
+    view.format = format;
     view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (d.vk.vkCreateImageView(d.device, &view, nullptr, &l.view) != VK_SUCCESS) {
         l.view = VK_NULL_HANDLE;
@@ -201,7 +239,7 @@ bool fit_lines(Slot &slot, uint32_t width, uint32_t height) {
         return false;
     }
     VkFramebufferCreateInfo fb = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    fb.renderPass = d.lines_pass;
+    fb.renderPass = render_pass;
     fb.attachmentCount = 1;
     fb.pAttachments = &l.view;
     fb.width = width;
@@ -217,10 +255,11 @@ bool fit_lines(Slot &slot, uint32_t width, uint32_t height) {
     return true;
 }
 
-// The lines' pass: written whole (its old contents not kept), then read by the window's pass's fragment shader
-bool make_lines_pass() {
+// A pass into one of the slot's images (the lines', the blocks'): written whole (its old contents not kept), then read
+// by a later pass's fragment shader
+bool make_image_pass(VkFormat format, VkRenderPass *out) {
     VkAttachmentDescription colour = {};
-    colour.format = LINES_FORMAT;
+    colour.format = format;
     colour.samples = VK_SAMPLE_COUNT_1_BIT;
     colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -247,7 +286,11 @@ bool make_lines_pass() {
     info.pSubpasses = &subpass;
     info.dependencyCount = 1;
     info.pDependencies = &after;
-    return d.vk.vkCreateRenderPass(d.device, &info, nullptr, &d.lines_pass) == VK_SUCCESS;
+    if (d.vk.vkCreateRenderPass(d.device, &info, nullptr, out) != VK_SUCCESS) {
+        *out = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
 }
 
 bool make_layouts(uint32_t frames) {
@@ -260,7 +303,7 @@ bool make_layouts(uint32_t frames) {
     VkDescriptorSetLayoutCreateInfo set_layout = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     set_layout.bindingCount = 1;
     set_layout.pBindings = &binding;
-    const uint32_t sets = 2 * frames; // (each slot: the picture's and the lines')
+    const uint32_t sets = 3 * frames; // (each slot: the picture's, the lines' and the blocks')
     VkDescriptorPoolSize pool_size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets};
     VkDescriptorPoolCreateInfo pool = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = sets;
@@ -279,17 +322,18 @@ bool make_layouts(uint32_t frames) {
         return false;
     }
     for (uint32_t i = 0; i < frames; i++) {
-        VkDescriptorSetLayout layouts[2] = {d.set_layout, d.set_layout};
-        VkDescriptorSet made[2] = {};
+        VkDescriptorSetLayout layouts[3] = {d.set_layout, d.set_layout, d.set_layout};
+        VkDescriptorSet made[3] = {};
         VkDescriptorSetAllocateInfo alloc = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         alloc.descriptorPool = d.pool;
-        alloc.descriptorSetCount = 2;
+        alloc.descriptorSetCount = 3;
         alloc.pSetLayouts = layouts;
         if (d.vk.vkAllocateDescriptorSets(d.device, &alloc, made) != VK_SUCCESS) {
             return false;
         }
         d.slots[i].picture_set = made[0];
         d.slots[i].lines_set = made[1];
+        d.slots[i].retro_out_set = made[2];
     }
     VkPushConstantRange push = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Constants)};
     VkPipelineLayoutCreateInfo layout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -313,7 +357,8 @@ VkShaderModule make_shader(const uint32_t *code, size_t bytes) {
 }
 
 // A full-screen triangle's pipeline with frag into pass (viewport and scissor set when drawn); null when it fails
-VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t frag_bytes, VkRenderPass pass) {
+VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t frag_bytes, VkRenderPass pass,
+                         VkPipelineLayout pipeline_layout) {
     VkShaderModule frag = make_shader(frag_code, frag_bytes);
     if (frag == VK_NULL_HANDLE) {
         return VK_NULL_HANDLE;
@@ -358,7 +403,7 @@ VkPipeline make_pipeline(VkShaderModule vert, const uint32_t *frag_code, size_t 
     info.pMultisampleState = &multisample;
     info.pColorBlendState = &blending;
     info.pDynamicState = &dynamic;
-    info.layout = d.layout;
+    info.layout = pipeline_layout;
     info.renderPass = pass;
     info.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
@@ -378,16 +423,102 @@ bool make_pipelines(VkRenderPass window_pass) {
     for (size_t s = 0; s < STAGES.size() && made; s++) {
         const Stages &st = STAGES[s];
         if (st.window != nullptr) {
-            d.window_pipelines[s] = make_pipeline(vert, st.window, st.window_bytes, window_pass);
+            d.window_pipelines[s] = make_pipeline(vert, st.window, st.window_bytes, window_pass, d.layout);
             made = d.window_pipelines[s] != VK_NULL_HANDLE;
         }
         if (made && st.lines != nullptr) {
-            d.lines_pipelines[s] = make_pipeline(vert, st.lines, st.lines_bytes, d.lines_pass);
+            d.lines_pipelines[s] = make_pipeline(vert, st.lines, st.lines_bytes, d.lines_pass, d.layout);
             made = d.lines_pipelines[s] != VK_NULL_HANDLE;
         }
     }
+    if (made) {
+        d.plain_pipeline = make_pipeline(vert, screen_plain_frag_spirv, sizeof(screen_plain_frag_spirv), window_pass,
+                                         d.layout);
+        d.retro_pipeline = make_pipeline(vert, screen_retro_frag_spirv, sizeof(screen_retro_frag_spirv), d.retro_pass,
+                                         d.retro_layout);
+        made = d.plain_pipeline != VK_NULL_HANDLE && d.retro_pipeline != VK_NULL_HANDLE;
+    }
     d.vk.vkDestroyShaderModule(d.device, vert, nullptr);
     return made;
+}
+
+// The retro pass's sets (the picture and the slot's palette) and its pipeline's layout, and each slot's palette buffer
+bool make_retro_layouts(uint32_t frames) {
+    VkDescriptorSetLayoutBinding bindings[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+    VkDescriptorSetLayoutCreateInfo set_layout = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    set_layout.bindingCount = 2;
+    set_layout.pBindings = bindings;
+    if (d.vk.vkCreateDescriptorSetLayout(d.device, &set_layout, nullptr, &d.retro_set_layout) != VK_SUCCESS) {
+        d.retro_set_layout = VK_NULL_HANDLE;
+        return false;
+    }
+    VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, frames},
+                                     {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames}};
+    VkDescriptorPoolCreateInfo pool = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pool.maxSets = frames;
+    pool.poolSizeCount = 2;
+    pool.pPoolSizes = sizes;
+    if (d.vk.vkCreateDescriptorPool(d.device, &pool, nullptr, &d.retro_pool) != VK_SUCCESS) {
+        d.retro_pool = VK_NULL_HANDLE;
+        return false;
+    }
+    const VkDeviceSize palette_bytes = sizeof(PortRetroPalette::rgb) + sizeof(PortRetroPalette::lab);
+    for (uint32_t i = 0; i < frames; i++) {
+        Slot &slot = d.slots[i];
+        VkDescriptorSetAllocateInfo alloc = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        alloc.descriptorPool = d.retro_pool;
+        alloc.descriptorSetCount = 1;
+        alloc.pSetLayouts = &d.retro_set_layout;
+        if (d.vk.vkAllocateDescriptorSets(d.device, &alloc, &slot.retro_in_set) != VK_SUCCESS) {
+            return false;
+        }
+        VkBufferCreateInfo buffer = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        buffer.size = palette_bytes;
+        buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        buffer.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (d.vk.vkCreateBuffer(d.device, &buffer, nullptr, &slot.palette) != VK_SUCCESS) {
+            slot.palette = VK_NULL_HANDLE;
+            return false;
+        }
+        VkMemoryRequirements req;
+        d.vk.vkGetBufferMemoryRequirements(d.device, slot.palette, &req);
+        int type = memory_type(req.memoryTypeBits,
+                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        VkMemoryAllocateInfo memory = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        memory.allocationSize = req.size;
+        memory.memoryTypeIndex = uint32_t(type);
+        if (type < 0 || d.vk.vkAllocateMemory(d.device, &memory, nullptr, &slot.palette_memory) != VK_SUCCESS) {
+            slot.palette_memory = VK_NULL_HANDLE;
+            return false;
+        }
+        if (d.vk.vkBindBufferMemory(d.device, slot.palette, slot.palette_memory, 0) != VK_SUCCESS ||
+            d.vk.vkMapMemory(d.device, slot.palette_memory, 0, palette_bytes, 0, &slot.palette_map) != VK_SUCCESS) {
+            slot.palette_map = nullptr;
+            return false;
+        }
+        std::memset(slot.palette_map, 0, size_t(palette_bytes));
+        VkDescriptorBufferInfo palette = {slot.palette, 0, palette_bytes};
+        VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = slot.retro_in_set;
+        write.dstBinding = 1;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        write.pBufferInfo = &palette;
+        d.vk.vkUpdateDescriptorSets(d.device, 1, &write, 0, nullptr);
+    }
+    VkPushConstantRange push = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(RetroConstants)};
+    VkPipelineLayoutCreateInfo layout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layout.setLayoutCount = 1;
+    layout.pSetLayouts = &d.retro_set_layout;
+    layout.pushConstantRangeCount = 1;
+    layout.pPushConstantRanges = &push;
+    if (d.vk.vkCreatePipelineLayout(d.device, &layout, nullptr, &d.retro_layout) != VK_SUCCESS) {
+        d.retro_layout = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
 }
 
 void point_at(VkDescriptorSet set, VkImageView view, VkImageLayout layout) {
@@ -428,6 +559,58 @@ bool known_shader(int shader) {
     return shader > PORT_SCREEN_OFF && shader < PORT_SCREEN_COUNT;
 }
 
+void log_failure_once(const char *what);
+
+// A draw this can make: a screen shader, or the retro look's blocks (with or without one)
+bool drawable(const ScreenVkDraw &draw) {
+    return known_shader(draw.shader) || (draw.shader == PORT_SCREEN_OFF && draw.retro.on);
+}
+
+// The retro pass: the picture (slot.picture_set's) into the slot's blocks, which slot.retro_out_set then shows
+bool draw_retro(VkCommandBuffer cmd, Slot &slot, const ScreenVkDraw &draw) {
+    const ScreenVkRetro &r = draw.retro;
+    const uint32_t width = uint32_t(std::max(r.blocks_w, 1)), height = uint32_t(std::max(r.blocks_h, 1));
+    if (!fit_image(slot.blocks, width, height, RETRO_FORMAT, d.retro_pass)) {
+        log_failure_once("no image for the retro look's blocks");
+        return false;
+    }
+    const int count = r.palette != nullptr ? std::clamp(r.palette->count, 0, PORT_RETRO_COLOURS) : 0;
+    if (count > 0 && slot.palette_serial != r.palette_serial) {
+        std::memcpy(slot.palette_map, r.palette->rgb, sizeof(r.palette->rgb));
+        std::memcpy(static_cast<char *>(slot.palette_map) + sizeof(r.palette->rgb), r.palette->lab,
+                    sizeof(r.palette->lab));
+        slot.palette_serial = r.palette_serial;
+    }
+    VkDescriptorImageInfo image = {d.sampler, draw.picture, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = slot.retro_in_set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image;
+    d.vk.vkUpdateDescriptorSets(d.device, 1, &write, 0, nullptr);
+
+    const RetroConstants constants = {{r.block_w, r.block_h}, float(count), r.dither, r.gap, r.pattern, r.cell,
+                                      r.levels};
+    VkRenderPassBeginInfo pass = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = d.retro_pass;
+    pass.framebuffer = slot.blocks.framebuffer;
+    pass.renderArea.extent = {width, height};
+    d.vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport viewport = {0, 0, float(width), float(height), 0.0f, 1.0f};
+    const VkRect2D all = {{0, 0}, {width, height}};
+    d.vk.vkCmdSetViewport(cmd, 0, 1, &viewport);
+    d.vk.vkCmdSetScissor(cmd, 0, 1, &all);
+    d.vk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.retro_pipeline);
+    d.vk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.retro_layout, 0, 1, &slot.retro_in_set, 0,
+                                 nullptr);
+    d.vk.vkCmdPushConstants(cmd, d.retro_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants), &constants);
+    d.vk.vkCmdDraw(cmd, 3, 1, 0, 0);
+    d.vk.vkCmdEndRenderPass(cmd);
+    point_at(slot.retro_out_set, slot.blocks.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return true;
+}
+
 void log_failure_once(const char *what) {
     if (!d.failure_logged) {
         d.failure_logged = true;
@@ -462,7 +645,8 @@ bool screen_vk_open(const ScreenVkSetup &setup) {
     }
     d.vk.vkGetPhysicalDeviceMemoryProperties(setup.gpu, &d.memory_types);
     d.up = true; // (from here screen_vk_close frees what was made)
-    if (!make_lines_pass() || !make_layouts(setup.frames) || !make_pipelines(setup.pass)) {
+    if (!make_image_pass(LINES_FORMAT, &d.lines_pass) || !make_image_pass(RETRO_FORMAT, &d.retro_pass) ||
+        !make_layouts(setup.frames) || !make_retro_layouts(setup.frames) || !make_pipelines(setup.pass)) {
         std::fprintf(stderr, "[screen] the screen shaders' pipelines could not be made: no screen shaders\n");
         screen_vk_close();
         return false;
@@ -476,6 +660,30 @@ void screen_vk_close() {
     }
     for (Slot &slot : d.slots) {
         free_lines(slot.lines);
+        free_lines(slot.blocks);
+        if (slot.palette != VK_NULL_HANDLE) {
+            d.vk.vkDestroyBuffer(d.device, slot.palette, nullptr);
+        }
+        if (slot.palette_memory != VK_NULL_HANDLE) {
+            d.vk.vkFreeMemory(d.device, slot.palette_memory, nullptr); // (unmapped with it)
+        }
+    }
+    for (VkPipeline p : {d.retro_pipeline, d.plain_pipeline}) {
+        if (p != VK_NULL_HANDLE) {
+            d.vk.vkDestroyPipeline(d.device, p, nullptr);
+        }
+    }
+    if (d.retro_layout != VK_NULL_HANDLE) {
+        d.vk.vkDestroyPipelineLayout(d.device, d.retro_layout, nullptr);
+    }
+    if (d.retro_pool != VK_NULL_HANDLE) {
+        d.vk.vkDestroyDescriptorPool(d.device, d.retro_pool, nullptr);
+    }
+    if (d.retro_set_layout != VK_NULL_HANDLE) {
+        d.vk.vkDestroyDescriptorSetLayout(d.device, d.retro_set_layout, nullptr);
+    }
+    if (d.retro_pass != VK_NULL_HANDLE) {
+        d.vk.vkDestroyRenderPass(d.device, d.retro_pass, nullptr);
     }
     for (VkPipeline p : d.window_pipelines) {
         if (p != VK_NULL_HANDLE) {
@@ -510,18 +718,21 @@ bool screen_vk_up() {
 }
 
 bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkDraw &draw) {
-    if (!d.up || slot_index >= d.frames || !known_shader(draw.shader) || draw.picture == VK_NULL_HANDLE ||
-        draw.w <= 0 || draw.h <= 0 || draw.grid.lines < 1 || draw.grid.columns < 1) {
+    if (!d.up || slot_index >= d.frames || !drawable(draw) || draw.picture == VK_NULL_HANDLE || draw.w <= 0 ||
+        draw.h <= 0 || draw.grid.lines < 1 || draw.grid.columns < 1) {
         return false;
     }
     Slot &slot = d.slots[slot_index];
     point_at(slot.picture_set, draw.picture, VK_IMAGE_LAYOUT_GENERAL);
+    if (draw.retro.on && !draw_retro(cmd, slot, draw)) {
+        return false;
+    }
     const size_t s = size_t(draw.shader);
     if (STAGES[s].lines == nullptr) {
         return true;
     }
     const uint32_t width = uint32_t(draw.w), height = uint32_t(draw.grid.lines);
-    if (!fit_lines(slot, width, height)) {
+    if (!fit_image(slot.lines, width, height, LINES_FORMAT, d.lines_pass)) {
         log_failure_once("no image for Hyllian's lines");
         return false;
     }
@@ -531,7 +742,8 @@ bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkD
     pass.renderArea.extent = {width, height};
     d.vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     const VkRect2D all = {{0, 0}, {width, height}};
-    draw_into(cmd, d.lines_pipelines[s], slot.picture_set, constants_for(draw, 0, 0, float(width), float(height)), all);
+    draw_into(cmd, d.lines_pipelines[s], draw.retro.on ? slot.retro_out_set : slot.picture_set,
+              constants_for(draw, 0, 0, float(width), float(height)), all);
     d.vk.vkCmdEndRenderPass(cmd);
     point_at(slot.lines_set, slot.lines.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return true;
@@ -539,7 +751,7 @@ bool screen_vk_prepare(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkD
 
 void screen_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkDraw &draw, uint32_t width,
                     uint32_t height) {
-    if (!d.up || slot_index >= d.frames || !known_shader(draw.shader)) {
+    if (!d.up || slot_index >= d.frames || !drawable(draw)) {
         return;
     }
     const Slot &slot = d.slots[slot_index];
@@ -547,7 +759,10 @@ void screen_vk_draw(VkCommandBuffer cmd, uint32_t slot_index, const ScreenVkDraw
     const int x0 = std::max(draw.x, 0), y0 = std::max(draw.y, 0);
     const int x1 = std::min(draw.x + draw.w, int(width)), y1 = std::min(draw.y + draw.h, int(height));
     const VkRect2D scissor = {{x0, y0}, {uint32_t(std::max(x1 - x0, 0)), uint32_t(std::max(y1 - y0, 0))}};
-    const VkDescriptorSet set = STAGES[s].lines != nullptr ? slot.lines_set : slot.picture_set;
-    draw_into(cmd, d.window_pipelines[s], set,
+    const VkDescriptorSet set = STAGES[s].lines != nullptr ? slot.lines_set
+                                : draw.retro.on         ? slot.retro_out_set
+                                                        : slot.picture_set;
+    const VkPipeline pipeline = draw.shader == PORT_SCREEN_OFF ? d.plain_pipeline : d.window_pipelines[s];
+    draw_into(cmd, pipeline, set,
               constants_for(draw, float(draw.x), float(draw.y), float(draw.w), float(draw.h)), scissor);
 }

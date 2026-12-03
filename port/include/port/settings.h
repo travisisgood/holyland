@@ -43,6 +43,15 @@ typedef struct {
     int crt_curvature;     /* Hyllian's CRT on a curved tube (off) */
     int crt_scanlines;     /* Hyllian's CRT's scanline strength, percent (72, Hyllian's) */
     int crt_brightness;    /* Hyllian's CRT's brightness boost, percent, 100 to 200 (100) */
+    /* The retro look (port/include/port/retro.h): the picture snapped to a palette and dithered, in blocks */
+    int retro;              /* on (off) */
+    char retro_palette[64]; /* a palette image's name in <data>/palettes/, without .png; "" none (full colour) */
+    int retro_pixel;        /* a block's size in the game's pixels, 1 to 8 (2) */
+    int retro_dither;       /* how much of each gap between two colours is dithered, percent (50) */
+    int retro_pattern;      /* the dither pattern, 0 to PORT_RETRO_PATTERNS - 1 (0, Bayer 16x16) */
+    int retro_cell;         /* a dither cell's size in blocks, 1 to 8 (1) */
+    int retro_levels;       /* with no palette: levels a colour channel, 2 to 16, or 0 for all (0) */
+    int retro_gap;          /* gaps between colours under this stay hard: thousandths of OKLab distance (35) */
     int widescreen;        /* the opt-in wide picture: PORT_SHAPE_ (port_options.widescreen; "off", "16:9", ...) */
     int widescreen_hud;    /* with it, the HUD's area: PORT_HUD_ (port_options.widescreen_hud; "corner", "16:9", ...) */
     int fov;               /* the 3D view's horizontal field, degrees at 4:3 (port_options.fov; 64, the game's) */

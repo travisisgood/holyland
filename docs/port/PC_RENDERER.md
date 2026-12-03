@@ -201,6 +201,26 @@ settings shown with it. Verdite1's Sharp bilinear and LCD were left out.
   picture (a copy of the renderer's scaled picture; the renderer's scaling is not counted there), Scanlines 0.067,
   CRT and Curved CRT 0.24, Hyllian 0.12.
 
+## The retro look: palettes, dither and big pixels (2026-12-03, the fork's)
+
+Display > Retro Look (`display.retro`, `retro_palette`, `retro_pixel`, `retro_dither`, `retro_pattern`, `retro_cell`,
+`retro_levels`, `retro_gap`): the picture in blocks of the game's pixels, each block snapped to a palette's nearest
+colour in OKLab and dithered toward the next nearest, or with no palette to even levels a channel. The palette
+matching and the colour-band dither (its 18 patterns, its width, its gate on small gaps) are Faultline's
+(travisisgood/MVQ, `gl_shaders.h`), written again; its defaults too (dither 50%, gate 0.035).
+
+- A pass before any screen shader (`present_vk_screen.cpp`'s `draw_retro`, `shaders/screen_retro.frag`): the
+  picture into an RGBA8 image a texel a block (the PS2's 640 x 448 at Pixel Size 1, whatever the renderer's scale),
+  each block the average of up to 4 x 4 of its texels in linear light. The screen shader then reads that image in
+  the picture's place, so the CRT shaders show the blocks; with none on, `shaders/screen_plain.frag` shows them as
+  sharp squares. Menus and the overlay draw over it untouched.
+- The palette: `<data>/palettes/<name>.png` (or .bmp, .tga; `port/platform/retro.c`, read with stb_image), its opaque
+  colours first come first kept, up to 256 (transparent pixels are notes), the way Faultline's `r_palette` reads
+  `textures/palettes/`. Each frame slot has a uniform buffer of the colours and their OKLab, written when the palette
+  changes; the shader searches all of them (no lookup table).
+- Cost (RTX 4090, 1593 x 896 window, 2x widescreen, `KF4_PRESENT_TIME=1`): the presenter's 0.011 ms a picture
+  without it, 0.032 with a 64-colour palette at Pixel Size 1, 0.10 with 256 colours.
+
 ## Drivers without synchronization2 (2026-11-22)
 
 Granite makes no device without `VK_KHR_synchronization2` (Vulkan 1.3's core; an extension before it): "KHR_synchronization2

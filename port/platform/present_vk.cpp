@@ -40,6 +40,7 @@
 #include "flash_ring.h"
 #include "port/zone_scope.hpp"
 #include "present_vk_screen.hpp"
+#include "port/retro.h"
 #ifdef KF4_HAVE_PLAYER_UI
 #include "present_vk_ui.hpp"
 #endif
@@ -904,6 +905,39 @@ void free_sharpen() {
 }
 
 // The picture (view, w x h, not sharpened) sharpened by strength into the render pass's image at x, y (the pass begun)
+// The retro look's draw (port/include/port/retro.h) for a picture of picture_w x picture_h, from the settings: its
+// palette read again whenever the name changes (once: a missing one is logged once, and drawn as no palette)
+ScreenVkRetro retro_draw(int picture_w, int picture_h) {
+    static PortRetroPalette palette;
+    static char loaded[sizeof(port_settings.retro_palette)] = "";
+    static bool tried = false;
+    static uint32_t serial = 0;
+    if (!tried || std::strcmp(loaded, port_settings.retro_palette) != 0) {
+        std::memcpy(loaded, port_settings.retro_palette, sizeof(loaded));
+        loaded[sizeof(loaded) - 1] = '\0';
+        port_retro_palette_load(loaded, &palette);
+        tried = true;
+        serial++;
+    }
+    const int scale_x = std::max(port_gs_native_scale_x(), 1), scale_y = std::max(port_gs_native_scale(), 1);
+    const int pixel = std::clamp(port_settings.retro_pixel, 1, 8);
+    const int game_w = std::max(picture_w / scale_x, 1), game_h = std::max(picture_h / scale_y, 1);
+    ScreenVkRetro r = {};
+    r.on = true;
+    r.blocks_w = (game_w + pixel - 1) / pixel;
+    r.blocks_h = (game_h + pixel - 1) / pixel;
+    r.block_w = float(scale_x * pixel); // (the last blocks partly past the picture's edge, clamped to it)
+    r.block_h = float(scale_y * pixel);
+    r.palette = &palette;
+    r.palette_serial = serial;
+    r.dither = float(std::clamp(port_settings.retro_dither, 0, 100)) / 100.0f;
+    r.gap = float(std::clamp(port_settings.retro_gap, 0, 200)) / 1000.0f;
+    r.pattern = float(std::clamp(port_settings.retro_pattern, 0, PORT_RETRO_PATTERNS - 1));
+    r.cell = float(std::clamp(port_settings.retro_cell, 1, 8));
+    r.levels = float(port_settings.retro_levels >= 2 ? std::min(port_settings.retro_levels, 16) : 0);
+    return r;
+}
+
 void draw_sharpened(VkCommandBuffer cmd, uint32_t frame, VkImageView view, int x, int y, int w, int h, float strength) {
     Presenter::Sharpen &sh = pr.sharpen;
     VkDescriptorImageInfo image = {sh.sampler, view, VK_IMAGE_LAYOUT_GENERAL};
@@ -1869,13 +1903,15 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     // sharpening), this one when it was made at this size
     int x, y, w, h;
     port_video_fit(int(pr.extent.width), int(pr.extent.height), &x, &y, &w, &h);
-    // (a screen shader draws from the picture at its own size: the PC renderer need not scale it)
+    // (a screen shader draws from the picture at its own size: the PC renderer need not scale it; nor with the retro
+    // look, drawn first from it)
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
+    const bool retro = screen_vk_up() && port_settings.retro != 0;
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();
 
-        if (screen_shader != PORT_SCREEN_OFF) {
+        if (screen_shader != PORT_SCREEN_OFF || retro) {
             gsr_set_present_scale(0, 0, 0);
         } else if (scaling == PORT_SCALING_BEST || sharpen > 0) {
             gsr_set_present_scale(w, h, sharpen);
@@ -1971,7 +2007,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     // The picture drawn by a screen shader (present_vk_screen.hpp) from the picture at its own size: not a picture
     // the PC renderer scaled before the shader was chosen (that one is copied, as before)
     ScreenVkDraw screen = {};
-    bool screen_here = pictured && screen_shader != PORT_SCREEN_OFF && have_scanout && !scaled &&
+    bool screen_here = pictured && (screen_shader != PORT_SCREEN_OFF || retro) && have_scanout && !scaled &&
                        source == VkImage(scanout.image) && scanout.image != scanout.scaled && scanout.image_view != 0;
     if (screen_here) {
         screen.shader = screen_shader;
@@ -1986,6 +2022,9 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         screen.curvature = port_settings.crt_curvature != 0;
         screen.scanlines = float(port_settings.crt_scanlines) / 100.0f;
         screen.brightness = float(port_settings.crt_brightness) / 100.0f;
+        if (retro) {
+            screen.retro = retro_draw(int(scanout.width), int(scanout.height));
+        }
         // (the PC renderer's picture written before, read by the fragment shaders)
         VkMemoryBarrier read = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         read.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;

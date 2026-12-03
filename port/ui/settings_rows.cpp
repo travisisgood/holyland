@@ -6,9 +6,11 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <iterator>
 #include <string_view>
+#include <vector>
 
 extern "C" {
 #include "port/antialias.h"
@@ -25,6 +27,7 @@ extern "C" {
 #include "port/problem_report.h"
 #include "port/quick_history.h"
 #include "port/quicksave.h"
+#include "port/retro.h"
 #include "port/scene_depth.h"
 #include "port/screen_shader.h"
 #include "port/settings.h"
@@ -247,7 +250,7 @@ bool screen_shader_overridden() {
     return port_options.screen_shader >= 0 && port_options.screen_shader != port_settings.screen_shader;
 }
 bool no_screen_shader() {
-    return port_video_screen_shader() == PORT_SCREEN_OFF;
+    return port_video_screen_shader() == PORT_SCREEN_OFF && !port_settings.retro;
 }
 bool hyllian_shown() {
     return port_video_screen_shader() == PORT_SCREEN_CRT_HYLLIAN;
@@ -297,6 +300,158 @@ void set_interlaced_menus(int on) {
 }
 bool interlaced_menus_overridden() {
     return port_options.interlaced_menus != port_settings.interlaced_menus;
+}
+
+// ---- The retro look (port/include/port/retro.h) ----
+// The palettes in <data>/palettes/, listed when the menu first asks (a palette added in play shows after a restart)
+struct PaletteList {
+    std::vector<std::array<char, 64>> names;
+    bool listed = false;
+};
+PaletteList &palette_list() {
+    static PaletteList list;
+    if (!list.listed) {
+        list.listed = true;
+        static char found[2048][64];
+        const int n = port_retro_palette_list(found, 2048);
+        for (int i = 0; i < n; i++) {
+            std::array<char, 64> name{};
+            std::memcpy(name.data(), found[i], sizeof(found[i]));
+            list.names.push_back(name);
+        }
+    }
+    return list;
+}
+int get_retro() {
+    return port_settings.retro != 0;
+}
+void set_retro(int on) {
+    port_settings.retro = on;
+    changed();
+}
+bool retro_shown() {
+    return port_settings.retro != 0;
+}
+// The palette as a number: 0 none, else its place in the list, 1 first
+int get_retro_palette() {
+    const PaletteList &list = palette_list();
+    for (size_t i = 0; i < list.names.size(); i++) {
+        if (std::strcmp(list.names[i].data(), port_settings.retro_palette) == 0) {
+            return int(i) + 1;
+        }
+    }
+    return 0;
+}
+void set_retro_palette(int index) {
+    const PaletteList &list = palette_list();
+    if (index >= 1 && size_t(index) <= list.names.size()) {
+        std::snprintf(port_settings.retro_palette, sizeof(port_settings.retro_palette), "%s",
+                      list.names[size_t(index - 1)].data());
+    } else {
+        port_settings.retro_palette[0] = '\0';
+    }
+    changed();
+}
+int retro_palette_count() {
+    return int(palette_list().names.size());
+}
+void describe_retro_palette(int index, char *out, size_t size) {
+    const PaletteList &list = palette_list();
+    if (index >= 1 && size_t(index) <= list.names.size()) {
+        std::snprintf(out, size, "%s", list.names[size_t(index - 1)].data());
+    } else if (port_settings.retro_palette[0] != '\0') {
+        std::snprintf(out, size, "%s (missing)", port_settings.retro_palette);
+    } else {
+        std::snprintf(out, size, "None");
+    }
+}
+bool retro_no_palette() {
+    return port_settings.retro != 0 && get_retro_palette() == 0;
+}
+int get_retro_pixel() {
+    return port_settings.retro_pixel;
+}
+void set_retro_pixel(int pixel) {
+    port_settings.retro_pixel = pixel;
+    changed();
+}
+void describe_retro_pixel(int pixel, char *out, size_t size) {
+    std::snprintf(out, size, pixel == 1 ? "1x (PS2)" : "%dx", pixel);
+}
+int get_retro_dither() {
+    return port_settings.retro_dither;
+}
+void set_retro_dither(int percent) {
+    port_settings.retro_dither = percent;
+    changed();
+}
+void describe_retro_dither(int percent, char *out, size_t size) {
+    if (percent == 0) {
+        std::snprintf(out, size, "Off");
+    } else {
+        std::snprintf(out, size, "%d%%", percent);
+    }
+}
+bool retro_dithers() {
+    return port_settings.retro != 0 && port_settings.retro_dither > 0;
+}
+const std::array<Choice, PORT_RETRO_PATTERNS> retro_patterns = [] {
+    std::array<Choice, PORT_RETRO_PATTERNS> choices{};
+    for (int p = 0; p < PORT_RETRO_PATTERNS; p++) {
+        choices[size_t(p)] = {port_retro_pattern_label(p), p};
+    }
+    return choices;
+}();
+int get_retro_pattern() {
+    return port_settings.retro_pattern;
+}
+void set_retro_pattern(int pattern) {
+    port_settings.retro_pattern = pattern;
+    changed();
+}
+int get_retro_cell() {
+    return port_settings.retro_cell;
+}
+void set_retro_cell(int cell) {
+    port_settings.retro_cell = cell;
+    changed();
+}
+void describe_retro_cell(int cell, char *out, size_t size) {
+    std::snprintf(out, size, cell == 1 ? "1 pixel" : "%d pixels", cell);
+}
+int get_retro_levels() {
+    return port_settings.retro_levels;
+}
+void set_retro_levels(int levels) {
+    if (levels == 1) { // (no such thing as one level: stepping through it goes on to 2, or back to all)
+        levels = port_settings.retro_levels == 0 ? 2 : 0;
+    }
+    port_settings.retro_levels = levels;
+    changed();
+}
+void describe_retro_levels(int levels, char *out, size_t size) {
+    if (levels < 2) {
+        std::snprintf(out, size, "Full Colour");
+    } else {
+        std::snprintf(out, size, "%d (%d colours)", levels, levels * levels * levels);
+    }
+}
+int get_retro_gap() {
+    return port_settings.retro_gap;
+}
+void set_retro_gap(int gap) {
+    port_settings.retro_gap = gap;
+    changed();
+}
+void describe_retro_gap(int gap, char *out, size_t size) {
+    if (gap == 0) {
+        std::snprintf(out, size, "None (dither every step)");
+    } else {
+        std::snprintf(out, size, "%d", gap);
+    }
+}
+bool retro_gap_shown() {
+    return retro_dithers() && !retro_no_palette();
 }
 
 const SettingRow display_rows[] = {
@@ -357,6 +512,35 @@ const SettingRow display_rows[] = {
      "CRT; on a flat screen they shimmer.",
      RowKind::toggle, on_off, {}, get_interlaced_menus, set_interlaced_menus, nullptr, nullptr, nullptr, nullptr,
      interlaced_menus_overridden},
+    {"Retro Look", "", RowKind::heading},
+    {"Retro Look",
+     "Draws the game in big pixels with a limited palette and dithering, like a retro game. Works with or without a "
+     "Screen Shader.",
+     RowKind::toggle, on_off, {}, get_retro, set_retro},
+    {"Palette",
+     "The colours the picture is limited to: any palette image in the palettes folder of your data folder (a .png, "
+     ".bmp or .tga; each opaque colour in it is one colour).\nNone: full colour, or the Colour Levels below.",
+     RowKind::number, {}, {0, 0, 1}, get_retro_palette, set_retro_palette, nullptr, describe_retro_palette,
+     retro_shown, nullptr, nullptr, nullptr, -1, retro_palette_count},
+    {"Pixel Size", "How big each pixel is, in the PS2's pixels. 1x keeps the PS2's resolution.", RowKind::number, {},
+     {1, 8, 1}, get_retro_pixel, set_retro_pixel, nullptr, describe_retro_pixel, retro_shown},
+    {"Colour Levels",
+     "With no palette: the shades each of red, green and blue is limited to.\nFull Colour: no limit.",
+     RowKind::number, {}, {0, 16, 1}, get_retro_levels, set_retro_levels, nullptr, describe_retro_levels,
+     retro_no_palette},
+    {"Dither",
+     "Mixes the two nearest colours in a pattern where the picture falls between them, in place of a hard step. "
+     "Higher dithers more of each gap.\nOff: hard bands of colour.",
+     RowKind::number, {}, {0, 100, 5}, get_retro_dither, set_retro_dither, nullptr, describe_retro_dither,
+     retro_shown},
+    {"Dither Pattern", "The pattern the colours are mixed in.", RowKind::choice, retro_patterns, {}, get_retro_pattern,
+     set_retro_pattern, nullptr, nullptr, retro_dithers},
+    {"Dither Size", "How many of the big pixels each step of the pattern covers.", RowKind::number, {}, {1, 8, 1},
+     get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
+    {"Dither Threshold",
+     "Steps between colours closer than this stay hard; the dither fades in up to twice it. Raise it to dither only "
+     "harsh steps (on a big palette, small steps look better hard).",
+     RowKind::number, {}, {0, 100, 5}, get_retro_gap, set_retro_gap, nullptr, describe_retro_gap, retro_gap_shown},
     {"Setup", "", RowKind::heading},
     {"Run Setup Again", "Opens the first-start setup. Cancel on its first page restores your previous settings.",
      RowKind::action, {}, {}, nullptr, nullptr, run_setup},

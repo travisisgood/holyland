@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include "port/retro.h"
 #include "port/screen_shader.h"
 
 struct ScreenVkSetup {
@@ -20,9 +21,19 @@ struct ScreenVkSetup {
     uint32_t frames;   // command buffers in flight: each has its own sets and lines image
 };
 
+// The retro look's part of a draw (port/include/port/retro.h)
+struct ScreenVkRetro {
+    bool on;
+    int blocks_w, blocks_h;          // the blocks across and down: the image the retro pass draws
+    float block_w, block_h;          // the picture's texels a block
+    const PortRetroPalette *palette; // its colours (count 0: none, the levels instead)
+    uint32_t palette_serial;         // changes when the palette does (never 0)
+    float dither, gap, pattern, cell, levels; // screen_retro.frag's RetroConstants
+};
+
 // One picture's draw
 struct ScreenVkDraw {
-    int shader;            // PORT_SCREEN_, not PORT_SCREEN_OFF
+    int shader;            // PORT_SCREEN_: PORT_SCREEN_OFF only with retro on
     VkImageView picture;   // the picture at its own size, in the GENERAL layout, written before the command buffer
     PortScreenGrid grid;   // port_screen_grid's for the picture and the letterbox
     int x, y, w, h;        // the letterbox in the window's pixels
@@ -30,6 +41,7 @@ struct ScreenVkDraw {
     bool curvature;        // Hyllian's curved tube
     float scanlines;       // Hyllian's scanline strength, 0..1
     float brightness;      // Hyllian's brightness boost, 1..2
+    ScreenVkRetro retro;   // the retro look, drawn first
 };
 
 // Makes the pipelines and what they need; false (logged) when it cannot, and the picture is then copied as before

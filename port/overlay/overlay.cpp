@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -187,10 +188,12 @@ void shot_write(const uint32_t *pixels, int width, int height) {
     if (pixels != nullptr) {
         const char *dir = port_options.dump_dir ? port_options.dump_dir : ".";
         char path[4096];
+        std::string name = shot.name; // (ui-<tab>:keys: no colon in a Windows file's name)
+        std::replace(name.begin(), name.end(), ':', '_');
         if (shot.kind == ShotKind::ui || shot.kind == ShotKind::closed || shot.kind == ShotKind::shown) // one each
-            std::snprintf(path, sizeof(path), "%s/overlay_%s.png", dir, shot.name.c_str());
+            std::snprintf(path, sizeof(path), "%s/overlay_%s.png", dir, name.c_str());
         else // the map's, the menu's and the profiler's: one a vblank
-            std::snprintf(path, sizeof(path), "%s/overlay_%s_%llu.png", dir, shot.name.c_str(),
+            std::snprintf(path, sizeof(path), "%s/overlay_%s_%llu.png", dir, name.c_str(),
                           (unsigned long long)shot.vblank);
         if (port_png_write(path, pixels, (uint32_t)width, (uint32_t)height))
             std::fprintf(stderr, "[overlay] vblank %llu: %dx%d, %s\n", (unsigned long long)port_vblank_count(), width,

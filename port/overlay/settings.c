@@ -6,7 +6,8 @@
                     "deinterlace": true, "progressive": true, "anti_blur": true, "adapt_width": true,
                     "whole_frame": true, "seamless_scroll": true, "flicker_filter": false, "interlaced_menus": false,
                     "screen_shader": "off", "crt_mask": 1, "crt_curvature": false, "crt_scanlines": 72,
-                    "crt_brightness": 100,
+                    "crt_brightness": 100, "retro": false, "retro_palette": "", "retro_pixel": 2,
+                    "retro_dither": 50, "retro_pattern": 0, "retro_cell": 1, "retro_levels": 0, "retro_gap": 35,
                     "widescreen": "off", "widescreen_hud": "corner", "fov": 64, "frame_rate": 30, "tearing": false,
                     "adaptive_sync": false,
                     "draw_distance": "1", "draw_distance_sky": "ps2",
@@ -64,6 +65,7 @@
 #include "cJSON.h"
 #include "port/antialias.h"
 #include "port/screen_shader.h"
+#include "port/retro.h"
 #include "port/widescreen.h"
 #include "port/audio.h"
 #include "port/automap.h"
@@ -91,6 +93,14 @@ PortSettings port_settings = {
     .crt_curvature = 0,
     .crt_scanlines = 72,
     .crt_brightness = 100,
+    .retro = 0,
+    .retro_palette = "",
+    .retro_pixel = 2,
+    .retro_dither = 50,
+    .retro_pattern = 0,
+    .retro_cell = 1,
+    .retro_levels = 0,
+    .retro_gap = 35,
     .deinterlace = 1,
     .progressive = 1,
     .anti_blur = 1,
@@ -581,6 +591,23 @@ void port_settings_load(void) {
     s->crt_curvature = read_bool(display, "crt_curvature", s->crt_curvature);
     s->crt_scanlines = (int)read_number(display, "crt_scanlines", s->crt_scanlines, 0, 100);
     s->crt_brightness = (int)read_number(display, "crt_brightness", s->crt_brightness, 100, 200);
+    s->retro = read_bool(display, "retro", s->retro);
+    {
+        /* "retro_palette": a palette's file name; one with a path or too long leaves it */
+        const char *palette = read_string(display, "retro_palette");
+        if (palette != NULL && strlen(palette) < sizeof(s->retro_palette) && strpbrk(palette, "/\\:") == NULL) {
+            strcpy(s->retro_palette, palette);
+        }
+    }
+    s->retro_pixel = (int)read_number(display, "retro_pixel", s->retro_pixel, 1, 8);
+    s->retro_dither = (int)read_number(display, "retro_dither", s->retro_dither, 0, 100);
+    s->retro_pattern = (int)read_number(display, "retro_pattern", s->retro_pattern, 0, PORT_RETRO_PATTERNS - 1);
+    s->retro_cell = (int)read_number(display, "retro_cell", s->retro_cell, 1, 8);
+    s->retro_levels = (int)read_number(display, "retro_levels", s->retro_levels, 0, 16);
+    if (s->retro_levels == 1) {
+        s->retro_levels = 2;
+    }
+    s->retro_gap = (int)read_number(display, "retro_gap", s->retro_gap, 0, 200);
     {
         /* a shape's name (port/include/port/widescreen.h), or from before the shapes true (16:9) or false */
         const cJSON *wide = cJSON_GetObjectItemCaseSensitive(display, "widescreen");
@@ -1035,6 +1062,14 @@ void port_settings_save(void) {
     put(display, "crt_curvature", cJSON_CreateBool(s->crt_curvature));
     put(display, "crt_scanlines", cJSON_CreateNumber(s->crt_scanlines));
     put(display, "crt_brightness", cJSON_CreateNumber(s->crt_brightness));
+    put(display, "retro", cJSON_CreateBool(s->retro));
+    put(display, "retro_palette", cJSON_CreateString(s->retro_palette));
+    put(display, "retro_pixel", cJSON_CreateNumber(s->retro_pixel));
+    put(display, "retro_dither", cJSON_CreateNumber(s->retro_dither));
+    put(display, "retro_pattern", cJSON_CreateNumber(s->retro_pattern));
+    put(display, "retro_cell", cJSON_CreateNumber(s->retro_cell));
+    put(display, "retro_levels", cJSON_CreateNumber(s->retro_levels));
+    put(display, "retro_gap", cJSON_CreateNumber(s->retro_gap));
     put(display, "widescreen", cJSON_CreateString(port_shape_choice(s->widescreen) != NULL
                                                       ? port_shape_choice(s->widescreen)->name
                                                       : port_shape_choice(PORT_SHAPE_4_3)->name));

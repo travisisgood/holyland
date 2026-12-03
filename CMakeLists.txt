@@ -191,6 +191,7 @@ add_library(kf4_port STATIC
     port/platform/field_frames.c
     port/platform/video.c
     port/platform/screen_shader.c
+    port/platform/retro.c
     port/platform/refresh_clock.c
     port/platform/mouse_lead.c
     port/platform/screen_vblank.c
@@ -253,7 +254,7 @@ add_library(kf4_port STATIC
     port/audio/modhsyn.c
     port/audio/sdrdrv.c)
 target_include_directories(kf4_port PUBLIC port/include modding/include)
-target_include_directories(kf4_port PRIVATE third_party/cjson)
+target_include_directories(kf4_port PRIVATE third_party/cjson third_party/stb)
 include(cmake/libchdr.cmake) # CHD disc images (port/platform/disc_image.c)
 kf4_add_libchdr(${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kf4_port PRIVATE kf4_chdr)
