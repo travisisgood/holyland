@@ -112,7 +112,7 @@ game, in the menu's own window, not in the launcher.
   does the same from the command line.
 - **Given to everyone, never asked** (the `granted` table): full screen, vsync on, Bicubic, Keep, internal
   resolution Auto (from the screen's height), anisotropic 16x, texture LOD Auto, the PS2 video fixes at their
-  defaults, and Depth High (exact: this fork's default).
+  defaults, and Depth Low (the GPU's: the only one ready for players).
 - **Controls**: Input Device (keyboard and mouse, or a controller: chosen from whether one is connected) only
   chooses which rows the page shows; both always work.
 - **Previews** (`port/ui/setup_view.cpp`), over the focused row's help: what the sticks and keys do (Controls); a
@@ -144,9 +144,10 @@ A new page is an entry in `pages` (its rows by section id and label, and a `Prev
 entry in `presets`; neither needs code. `ctest -R ui_setup` checks the flow on stand-in rows; the start's check
 checks the tables against the real rows.
 
-**Depth in a player build**: upstream dims Depth's Medium and High with `KF4_PLAYER_BUILD` and reads settings.json's
-depth as Low. This fork keeps all three in every build and defaults to High (`port_scene_depth_locked` is 0,
-`port/include/port/scene_depth.h`). `--scene-depth` still chooses. The draw
+**Depth in a player build**: with `KF4_PLAYER_BUILD` (the `*-release` presets and the launcher's build,
+`launcher/build_local.cpp`) Depth's Medium and High are dimmed (a `Choice`'s `enabled`, which the model passes over
+and the list refuses), its help says why, and settings.json's depth is read as Low (`port_scene_depth_locked`,
+`port/include/port/scene_depth.h`). `--scene-depth` still chooses. Developers' builds keep all three. The draw
 distance is held the same way at 1x (`port_draw_distance_locked`, `port/include/port/platform.h`; `--draw-distance`
 still chooses).
 

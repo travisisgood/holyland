@@ -48,12 +48,15 @@ static inline int port_scene_depth_from_name(const char *name) {
     return -1;
 }
 
-/* 1 would hold every build to the GPU's depth (Low), dimming the menu's other levels. Upstream holds its player
-   builds (KF4_PLAYER_BUILD) there; this fork does not: High (exact) settles most of the 3x z-fighting the GPU's 16-bit
-   depth shows and costs well under a millisecond a frame on a desktop GPU, so every build keeps all three and High
-   is the default (docs/port/ZFIGHT_TEST.md) */
+/* 1 in a player build (KF4_PLAYER_BUILD: the release presets and the launcher's build): the depth is the GPU's
+   whatever settings.json says, and the player menu's other levels are dimmed; --scene-depth still chooses. 0 in the
+   developers' builds, which keep all of them */
 static inline int port_scene_depth_locked(void) {
+#ifdef KF4_PLAYER_BUILD
+    return 1;
+#else
     return 0;
+#endif
 }
 
 /* The mode the renderer opens with: mode (the settings' or --scene-depth's) unless the developers' variables say

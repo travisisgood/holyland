@@ -118,7 +118,7 @@ const GrantedValue granted[] = {
     {"graphics", "Interlace Comb Removal", 1, false},
     {"graphics", "Seamless Texture Scrolling", 1, false},
     {"graphics", "Flicker Filter", 0, false},
-    {"graphics", "Depth", PORT_SCENE_DEPTH_EXACT, true}, // (never asked: High, the fork's default)
+    {"graphics", "Depth", PORT_SCENE_DEPTH_GPU, true}, // (never asked: the only one ready for players)
 };
 
 // ---- The setup's own rows -----------------------------------------------------------------------------------------
