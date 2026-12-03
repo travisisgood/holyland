@@ -95,7 +95,7 @@ int port_quick_file_info(const char *path, PortQuickInfo *info);
 /* The last thing a request did, for the overlay and the log */
 const char *port_quick_message(void);
 
-/* The slot F2 and F9 use (the overlay's Quick saves choice) */
+/* The slot F5 / F2 and F9 use (the overlay's Quick saves choice) */
 int port_quick_slot(void);
 
 /* ---- The port's side ------------------------------------------------------------------------- */

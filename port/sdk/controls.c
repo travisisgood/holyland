@@ -24,8 +24,8 @@
    hides it, moving or clicking the mouse shows it again.
 
    A controller's buttons are the PS2 pad's (A cross, B circle, X square, Y triangle, the shoulders and triggers
-   L1 R1 L2 R2). F2 / F9 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
-   slot's save state, and F3 shows or hides the frame-rate counter.
+   L1 R1 L2 R2). F5 (or F2) / F9 take and load a quick save (port/platform/quicksave.c); the save states (the quick
+   slot's) have no keys unless bound, and F3 shows or hides the frame-rate counter.
 
    On the keyboard running is Run's (Left Shift, held), and the action key (F) only uses things. A controller
    has no Run: its action button (cross) runs and uses, as on the PS2. Twin-stick controls (port/include/port/twin_stick.h, on by default) make a
@@ -396,9 +396,10 @@ static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys'
     [ACTION_RIGHT_STICK_DOWN] = {KEY(K)},
     [ACTION_RIGHT_STICK_LEFT] = {KEY(J)},
     [ACTION_RIGHT_STICK_RIGHT] = {KEY(L)},
-    [ACTION_QUICK_SAVE] = {KEY(F5)},
-    [ACTION_QUICK_LOAD] = {KEY(F7)},
-    [ACTION_GAME_SAVE] = {KEY(F2)},
+    /* (2026-12: the save states were F5 and F7, and the quick save F2 alone; F5 is a PC game's quick save) */
+    [ACTION_QUICK_SAVE] = {0},
+    [ACTION_QUICK_LOAD] = {0},
+    [ACTION_GAME_SAVE] = {KEY(F5), KEY(F2)},
     [ACTION_GAME_LOAD] = {KEY(F9)}, /* (2026-12: F4 before; F9 was the GS capture's) */
     [ACTION_GS_CAPTURE] = {KEY(F4)},
     [ACTION_STATE_DUMP] = {KEY(F10)},

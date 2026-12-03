@@ -20,7 +20,7 @@ is not borrowed.
   (shown only when one is due), the cheats and teleport (Cheats > Teleport: a map of the disc's and a place in it,
   read from the map's file; `port/include/port/teleport.h`). What only the developers' window had and is now gone:
   its own size (settings.json's `overlay.scale` still sizes the automap's and the stats' text), the presenter
-  (`--presenter`, settings.json's `display.presenter`), the save-state slots (F5 / F7 keep the quick slot), native
+  (`--presenter`, settings.json's `display.presenter`), the save-state slots (their keys, unbound by default, keep the quick slot), native
   draw's kinds (`--native-draw`), the debugging tools' buttons (their keys stay: F8, F9 ...), the flash recorder's
   switch (`--flash-recorder`), the rates and the game's readout (Shift+P's profiler, Report an Issue).
 - **Notices** while the menu is closed (`#notice`, low in the middle): a save state's or quick save's message from its

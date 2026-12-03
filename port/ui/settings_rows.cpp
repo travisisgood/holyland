@@ -1561,7 +1561,7 @@ const SettingRow general_rows[] = {
     {"Mute", "", RowKind::toggle, on_off, {}, get_mute, set_mute},
     {"Quick Save", "", RowKind::heading},
     {"Quick Save Slot",
-     "The slot F2 and F9 use (unless changed). Quick saves are the game's own save, taken where you stand, and load in "
+     "The slot F5 (or F2) and F9 use (unless changed). Quick saves are the game's own save, taken where you stand, and load in "
      "any version. The save points' saves are separate.",
      RowKind::choice, quick_slots, {}, get_quick_slot, set_quick_slot, nullptr, describe_quick_slot},
     {"Quick Save", "Saves when the menu closes (in play, not in menus, messages or events).", RowKind::action, {}, {},

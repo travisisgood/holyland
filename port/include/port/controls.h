@@ -98,9 +98,9 @@ typedef enum {
     ACTION_R3,
     ACTION_START,
     ACTION_SELECT,
-    ACTION_QUICK_SAVE,   /* save states (port/include/port/savestate.h), the quick slot: F5, F7 */
+    ACTION_QUICK_SAVE,   /* save states (port/include/port/savestate.h), the quick slot: unbound by default */
     ACTION_QUICK_LOAD,
-    ACTION_GAME_SAVE,     /* quick saves (port/include/port/quicksave.h), any build: F2, F9 */
+    ACTION_GAME_SAVE,     /* quick saves (port/include/port/quicksave.h), any build: F5 or F2, F9 */
     ACTION_GAME_LOAD,
     ACTION_GS_CAPTURE,    /* the debugging tools (port/include/port/debug.h): F4, F10, F12 */
     ACTION_STATE_DUMP,
