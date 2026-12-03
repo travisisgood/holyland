@@ -16,6 +16,7 @@
 #include "cJSON.h"
 #include "port/file_replace.h"
 #include "port/hands.h"
+#include "port/host.h" /* port_gameplay_changes */
 #include "port/platform.h"
 #include "port/settings.h"
 
@@ -164,8 +165,12 @@ void port_hands_set_corner(PortHandsCorner corner) {
 }
 
 /* ---- The keys ------------------------------------------------------------------------------------ */
+int port_hands_on(void) {
+    return port_hands.enabled && port_gameplay_changes();
+}
+
 void port_hands_key(HandsKey key) {
-    if (port_hands.enabled && key >= 0 && key < HANDS_KEY_COUNT) {
+    if (port_hands_on() && key >= 0 && key < HANDS_KEY_COUNT) {
         pressed_at[key] = port_vblank_count() + 1; /* never 0 */
     }
 }

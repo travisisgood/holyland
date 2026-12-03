@@ -90,6 +90,9 @@ typedef struct {
     int sidestep_room;     /* the percent of the PS2's room to sidestep an enemy's attack that its wind-up's turning
                               leaves (game/attack_tracking.h; 100, the PS2's, by default) */
     int instant_smith;     /* the smith restores and upgrades at once, for gold in place of the wait (port_instant_smith; off by default) */
+    int gameplay_changes;  /* the switch over every change to how the game plays (port_gameplay_changes; on by
+                              default: each change is off until the player turns it on, the switch lets them all
+                              be put back to the original game's at once) */
     /* The overlay */
     int pause_when_open;
     int show_fps;

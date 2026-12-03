@@ -21,7 +21,7 @@
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
                     "move_speed": 100, "run_cost": 100, "stamina_recovery": 100,
                     "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
-                    "attack_tracking": 100, "sidestep_room": 100},
+                    "attack_tracking": 100, "sidestep_room": 100, "gameplay_changes": true},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
      }
@@ -72,6 +72,7 @@
 #include "port/twin_stick.h"
 #include "port/walk_keys.h"
 #include "port/host.h"
+#include "port/cinematic.h" /* port_enemies_ignore_set */
 #include "port/platform.h"
 #include "port/settings.h"
 #include "port/mods.h"
@@ -97,6 +98,7 @@ PortSettings port_settings = {
     .item_categories = 0,
     .detailed_notices = 0,
     .instant_smith = 0,
+    .gameplay_changes = 1, /* (each change is off by itself) */
     .attack_tracking = 100, /* (the PS2's) */
     .sidestep_room = 100,   /* (the PS2's) */
     .fov = 64,
@@ -129,6 +131,77 @@ int port_door_speed(void) {
 static int percent_within(int value, int low, int high) {
     return value < low ? low : value > high ? high : value;
 }
+/* ---- Gameplay Changes: off, the original game's values live, the player's kept in port_settings ---- */
+static void set_live_game_speed(float speed) {
+    /* (the game's and the renderer's threads read it: live_settings.c's set_game_speed) */
+    __atomic_store(&port_options.game_speed, &speed, __ATOMIC_RELAXED);
+}
+
+static void gameplay_gate(void) {
+    if (port_settings.gameplay_changes) {
+        return;
+    }
+    /* (what the command line forced for this run stays: the tests') */
+    if (!port_options.game_speed_forced) {
+        set_live_game_speed(1.0f);
+    }
+    if (!port_options.no_hit_jolt_forced) {
+        port_options.no_hit_jolt = 0;
+    }
+    if (!port_options.door_speed_forced) {
+        port_options.door_speed = 1;
+    }
+    if (!port_options.auto_loot_gold_forced) {
+        port_options.auto_loot_gold = 0;
+    }
+    if (!port_options.myus_necklace_forced) {
+        port_options.myus_necklace = 0;
+    }
+    port_options.move_speed = 100;
+    port_options.run_cost = 100;
+    port_options.stamina_recovery = 100;
+    port_options.instant_smith = 0;
+    port_options.attack_tracking = 100;
+    port_options.sidestep_room = 100;
+    port_options.invincible = 0; /* (the cheats: one run's, not kept) */
+    port_enemies_ignore_set(0);
+}
+
+int port_gameplay_changes(void) {
+    return port_settings.gameplay_changes != 0;
+}
+
+void port_set_gameplay_changes(int on) {
+    const PortSettings *s = &port_settings;
+
+    port_settings.gameplay_changes = on != 0;
+    if (on) { /* the player's own again */
+        if (!port_options.game_speed_forced) {
+            set_live_game_speed(s->game_speed);
+        }
+        if (!port_options.no_hit_jolt_forced) {
+            port_options.no_hit_jolt = s->no_hit_jolt;
+        }
+        if (!port_options.door_speed_forced) {
+            port_options.door_speed = s->door_speed;
+        }
+        if (!port_options.auto_loot_gold_forced) {
+            port_options.auto_loot_gold = s->auto_loot_gold;
+        }
+        if (!port_options.myus_necklace_forced) {
+            port_options.myus_necklace = s->myus_necklace;
+        }
+        port_options.move_speed = s->move_speed;
+        port_options.run_cost = s->run_cost;
+        port_options.stamina_recovery = s->stamina_recovery;
+        port_options.instant_smith = s->instant_smith;
+        port_options.attack_tracking = s->attack_tracking;
+        port_options.sidestep_room = s->sidestep_room;
+    }
+    gameplay_gate();
+    port_settings_changed();
+}
+
 int port_move_speed(void) {
     return percent_within(port_options.move_speed, 50, 300);
 }
@@ -655,6 +728,8 @@ void port_settings_load(void) {
     s->detailed_notices = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "detailed_notices",
         s->detailed_notices);
     s->instant_smith = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "instant_smith", s->instant_smith);
+    s->gameplay_changes = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "gameplay_changes",
+        s->gameplay_changes);
     s->attack_tracking = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "attack_tracking",
         s->attack_tracking, 0, 400);
     if (s->attack_tracking != PORT_ATTACK_TRACKING_AUTO && s->attack_tracking < 100) {
@@ -731,6 +806,7 @@ void port_settings_load(void) {
     port_options.instant_smith = s->instant_smith;
     port_options.attack_tracking = s->attack_tracking; /* (no command-line switch) */
     port_options.sidestep_room = s->sidestep_room; /* (the same) */
+    gameplay_gate(); /* (off: the original game's, over all of these) */
     if (!port_options.show_fps_forced) {
         port_options.show_fps = s->show_fps;
     }
@@ -948,6 +1024,7 @@ void port_settings_save(void) {
     put(section("mods"), "run_cost", cJSON_CreateNumber(s->run_cost));
     put(section("mods"), "stamina_recovery", cJSON_CreateNumber(s->stamina_recovery));
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));
+    put(section("mods"), "gameplay_changes", cJSON_CreateBool(s->gameplay_changes));
     put(section("mods"), "equipped_mark", cJSON_CreateBool(s->equipped_mark));
     put(section("mods"), "item_categories", cJSON_CreateBool(s->item_categories));
     put(section("mods"), "detailed_notices", cJSON_CreateBool(s->detailed_notices));

@@ -196,6 +196,13 @@ int port_door_speed(void);
    (Player_Move), 50 to 300. port_run_cost(): the power gauge running drains each frame (Player_Update), 0 to 100.
    port_stamina_recovery(): how fast the power gauge refills and how much sooner it starts after a swing, 50 to
    400. */
+/* The switch over every change to how the game plays (the game's Settings' "Gameplay Changes", the player menu's
+   Gameplay tab): off, the movement and stamina mods, the combat tuning (attack tracking, sidestep room, the camera's
+   jolt), the conveniences (auto-loot gold, the instant smith, door and game speed), the Quick Slots and the cheats
+   are the original game's, whatever the player chose for them, which is kept for when it is on again.
+   port_set_gameplay_changes saves it. */
+int port_gameplay_changes(void);
+void port_set_gameplay_changes(int on);
 int port_move_speed(void);
 int port_run_cost(void);
 int port_stamina_recovery(void);

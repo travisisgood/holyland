@@ -122,6 +122,9 @@ typedef struct {
     PortHandsCards cards;
 } PortHandsOptions;
 extern PortHandsOptions port_hands;
+/* The Quick Slots in play: on, and the game's Gameplay Changes on (port_gameplay_changes); port_hands.enabled alone is the
+   player's choice, kept and saved whatever the switch */
+int port_hands_on(void);
 
 int port_hands_option(int argc, char **argv, int *i); /* --hands (and the old --weapon-sets) */
 void port_hands_settings_read(const void *mods);       /* settings.json's "mods" (a cJSON *) */

@@ -497,7 +497,7 @@ void Hands_Poll(void) {
         port_hands_changed();
         port_event("hands: a new game, the hands empty");
     }
-    if (!port_hands.enabled) {
+    if (!port_hands_on()) { /* (off, or Gameplay Changes off) */
         for (key = 0; key < HANDS_KEY_COUNT; key++) {
             port_hands_take_press(key);
         }
@@ -537,7 +537,7 @@ static int kind_of_row(const MenuItemList *row) {
 /* Menu_BuildItemRings, as it ends (the menu opening, and the equipment screen closing) */
 void Hands_BuildRings(void) {
     HandsPut_Close();
-    if (port_hands.enabled) {
+    if (port_hands_on()) {
         follow_game();
     }
 }
@@ -563,7 +563,7 @@ const u16 *Hands_ValueName(HandKind kind, int value) {
 /* The screen's Cross on an item: on the Weapon, Magic and Shortcut rows the "Put in" box opens (1), unless the
    box itself let this Cross through to equip (0, as on the rows without slots: the game equips) */
 int Hands_Choose(MenuItemList *list, MenuItem *item) {
-    int kind = port_hands.enabled ? kind_of_row(list) : -1;
+    int kind = port_hands_on() ? kind_of_row(list) : -1;
 
     if (HandsPut_TakeEquip() || kind < 0) {
         return 0;

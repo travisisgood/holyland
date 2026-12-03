@@ -768,7 +768,21 @@ const auto binding_rows = [] {
 // ---- Gameplay -------------------------------------------------------------------------------------------------------
 const Choice door_speeds[] = {{"1x", 1}, {"2x", 2}, {"3x", 3}, {"4x", 4},
                               {"5x", 5}, {"6x", 6}, {"7x", 7}, {"8x", 8}};
+// ---- Gameplay Changes: the switch over the rows below (port_gameplay_changes) ----
+int get_gameplay_changes() {
+    return port_gameplay_changes();
+}
+void set_gameplay_changes(int on) {
+    port_set_gameplay_changes(on);
+}
+bool gameplay_on() {
+    return port_gameplay_changes() != 0;
+}
+// (the rows below show the player's choice while the switch is off: the live value is then the original game's)
 int get_door_speed() {
+    if (!gameplay_on()) {
+        return port_settings.door_speed;
+    }
     return port_options.door_speed;
 }
 void set_door_speed(int speed) {
@@ -781,6 +795,9 @@ bool door_speed_overridden() {
 const Choice move_speeds[] = {{"100% (Original)", 100}, {"110%", 110}, {"125%", 125},
                               {"150%", 150},             {"175%", 175}, {"200%", 200}};
 int get_move_speed() {
+    if (!gameplay_on()) {
+        return port_settings.move_speed;
+    }
     return port_move_speed();
 }
 void set_move_speed(int percent) {
@@ -789,6 +806,9 @@ void set_move_speed(int percent) {
 }
 const Choice run_costs[] = {{"100% (Original)", 100}, {"75%", 75}, {"50%", 50}, {"25%", 25}, {"None", 0}};
 int get_run_cost() {
+    if (!gameplay_on()) {
+        return port_settings.run_cost;
+    }
     return port_run_cost();
 }
 void set_run_cost(int percent) {
@@ -798,6 +818,9 @@ void set_run_cost(int percent) {
 const Choice stamina_recoveries[] = {{"100% (Original)", 100}, {"125%", 125}, {"150%", 150},
                                      {"200%", 200},             {"300%", 300}};
 int get_stamina_recovery() {
+    if (!gameplay_on()) {
+        return port_settings.stamina_recovery;
+    }
     return port_stamina_recovery();
 }
 void set_stamina_recovery(int percent) {
@@ -806,7 +829,7 @@ void set_stamina_recovery(int percent) {
 }
 const Choice game_speeds[] = {{"1x (Original)", 100}, {"1.25x", 125}, {"1.5x", 150}, {"1.75x", 175}, {"2x", 200}};
 int get_game_speed() { // (the row's value in hundredths: the menu can only hold whole numbers)
-    return (int)std::lround(port_options.game_speed * 100.0f);
+    return (int)std::lround((gameplay_on() ? port_options.game_speed : port_settings.game_speed) * 100.0f);
 }
 void set_game_speed(int hundreds) {
     port_live_set(PORT_LIVE_GAME_SPEED, hundreds / 100.0); // (the live setter takes the speed itself)
@@ -816,7 +839,7 @@ bool game_speed_overridden() {
 }
 
 int get_necklace() {
-    return port_options.myus_necklace != 0;
+    return (gameplay_on() ? port_options.myus_necklace : port_settings.myus_necklace) != 0;
 }
 void set_necklace(int on) {
     port_settings.myus_necklace = port_options.myus_necklace = on;
@@ -826,7 +849,7 @@ bool necklace_overridden() {
     return port_options.myus_necklace != port_settings.myus_necklace;
 }
 int get_jolt() { // on: the PS2's jolt (no_hit_jolt off)
-    return port_options.no_hit_jolt == 0;
+    return (gameplay_on() ? port_options.no_hit_jolt : port_settings.no_hit_jolt) == 0;
 }
 void set_jolt(int on) {
     port_settings.no_hit_jolt = port_options.no_hit_jolt = !on;
@@ -837,7 +860,7 @@ bool jolt_overridden() {
 }
 
 int get_auto_loot_gold() {
-    return port_options.auto_loot_gold != 0;
+    return (gameplay_on() ? port_options.auto_loot_gold : port_settings.auto_loot_gold) != 0;
 }
 void set_auto_loot_gold(int on) {
     port_settings.auto_loot_gold = port_options.auto_loot_gold = on;
@@ -868,7 +891,7 @@ void set_detailed_notices(int on) {
     changed();
 }
 int get_instant_smith() {
-    return port_options.instant_smith != 0;
+    return (gameplay_on() ? port_options.instant_smith : port_settings.instant_smith) != 0;
 }
 void set_instant_smith(int on) {
     port_settings.instant_smith = port_options.instant_smith = on;
@@ -878,7 +901,7 @@ void set_instant_smith(int on) {
 const Choice attack_trackings[] = {{"Auto", PORT_ATTACK_TRACKING_AUTO}, {"1x (Original)", 100}, {"1.5x", 150},
                                    {"2x", 200}, {"3x", 300}, {"4x", 400}};
 int get_attack_tracking() {
-    return port_options.attack_tracking;
+    return gameplay_on() ? port_options.attack_tracking : port_settings.attack_tracking;
 }
 void set_attack_tracking(int hundredths) {
     port_settings.attack_tracking = port_options.attack_tracking = hundredths;
@@ -894,7 +917,7 @@ void describe_attack_tracking(int hundredths, char *out, size_t size) {
 // (percent, as port_options.sidestep_room)
 const Choice sidestep_rooms[] = {{"100% (Original)", 100}, {"75%", 75}, {"50%", 50}, {"25%", 25}};
 int get_sidestep_room() {
-    return port_options.sidestep_room;
+    return gameplay_on() ? port_options.sidestep_room : port_settings.sidestep_room;
 }
 void set_sidestep_room(int percent) {
     port_settings.sidestep_room = port_options.sidestep_room = percent;
@@ -1085,7 +1108,7 @@ bool hands_overridden() {
     return port_hands.forced != 0;
 }
 bool hands_on() {
-    return port_hands.enabled != 0;
+    return port_hands.enabled != 0 && gameplay_on();
 }
 int get_hands_fade() {
     return port_hands.fade != 0;
@@ -1400,43 +1423,47 @@ const char *teleport_message() {
 
 // ---- The tabs' rows (after every get / set above) ------------------------------------------------------------------
 const SettingRow gameplay_rows[] = {
+    {"Gameplay Changes",
+     "Off plays the original game: every row below goes back to the original's (and the Cheats tab is hidden) "
+     "without losing what you chose, which comes back when it is on. Also in the game's own Settings.",
+     RowKind::toggle, on_off, {}, get_gameplay_changes, set_gameplay_changes},
     {"Door Speed", "Speed of doors and wall panels. 1x is the original.", RowKind::choice, door_speeds,
-     {}, get_door_speed, set_door_speed, nullptr, nullptr, nullptr, nullptr, door_speed_overridden},
+     {}, get_door_speed, set_door_speed, nullptr, nullptr, nullptr, gameplay_on, door_speed_overridden},
     {"Game Speed",
      "The gameplay runs this many times faster. Music, sound, menus, and cinematics are unaffected.",
-     RowKind::choice, game_speeds, {}, get_game_speed, set_game_speed, nullptr, nullptr, nullptr, nullptr,
+     RowKind::choice, game_speeds, {}, get_game_speed, set_game_speed, nullptr, nullptr, nullptr, gameplay_on,
      game_speed_overridden},
     {"Move Speed", "How fast you walk and run, and how quickly you speed up and stop. 100% is the original.",
-     RowKind::choice, move_speeds, {}, get_move_speed, set_move_speed, nullptr, nullptr, nullptr, nullptr, nullptr},
+     RowKind::choice, move_speeds, {}, get_move_speed, set_move_speed, nullptr, nullptr, nullptr, gameplay_on, nullptr},
     {"Run Stamina Cost", "How much of the power gauge running uses up. 100% is the original.", RowKind::choice,
-     run_costs, {}, get_run_cost, set_run_cost, nullptr, nullptr, nullptr, nullptr, nullptr},
+     run_costs, {}, get_run_cost, set_run_cost, nullptr, nullptr, nullptr, gameplay_on, nullptr},
     {"Stamina Recovery",
      "How fast the power gauge refills after a swing, and how soon it starts. 100% is the original.",
      RowKind::choice, stamina_recoveries, {}, get_stamina_recovery, set_stamina_recovery, nullptr, nullptr, nullptr,
-     nullptr, nullptr},
+     gameplay_on, nullptr},
     {"Camera Jolt on Hit", "Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.",
-     RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, nullptr, jolt_overridden},
+     RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, gameplay_on, jolt_overridden},
     {"Auto-Loot Gold", "Picks up gold from defeated enemies automatically.", RowKind::toggle, on_off, {},
-     get_auto_loot_gold, set_auto_loot_gold, nullptr, nullptr, nullptr, nullptr, auto_loot_gold_overridden},
+     get_auto_loot_gold, set_auto_loot_gold, nullptr, nullptr, nullptr, gameplay_on, auto_loot_gold_overridden},
     {"Detailed Notices", "Notices say what changed: the magic learned, the level reached, the weapon and magic levels, "
      "the new Physical and Magic Power.", RowKind::toggle, on_off, {}, get_detailed_notices, set_detailed_notices},
     {"Instant Smith", "Smith repairs and upgrades finish instantly. Also shows the stat changes.",
-     RowKind::toggle, on_off, {}, get_instant_smith, set_instant_smith},
+     RowKind::toggle, on_off, {}, get_instant_smith, set_instant_smith, nullptr, nullptr, nullptr, gameplay_on},
     {"Difficulty", "", RowKind::heading},
     {"Attack Tracking",
      "How fast enemies turn to track you while winding up an attack. Auto uses 3x with a mouse and 1x with a "
      "controller.",
      RowKind::choice, attack_trackings, {}, get_attack_tracking, set_attack_tracking, nullptr,
-     describe_attack_tracking},
+     describe_attack_tracking, nullptr, gameplay_on},
     {"Sidestep Room",
      "How much room an enemy's attack leaves you to step out of it, against the original game. Less room: enemies "
      "turn faster to follow you while they wind up, each attack by as much as it needs.",
-     RowKind::choice, sidestep_rooms, {}, get_sidestep_room, set_sidestep_room},
+     RowKind::choice, sidestep_rooms, {}, get_sidestep_room, set_sidestep_room, nullptr, nullptr, nullptr, gameplay_on},
     {"Quick Slots", "", RowKind::heading},
     {"Quick Slots",
      "Two weapon slots, two spell slots and five item hotkeys, swapped with the D-pad. Select uses the item; Cross "
      "on an item in the Equipment screen assigns it.",
-     RowKind::toggle, on_off, {}, get_hands, set_hands, nullptr, nullptr, nullptr, nullptr, hands_overridden},
+     RowKind::toggle, on_off, {}, get_hands, set_hands, nullptr, nullptr, nullptr, gameplay_on, hands_overridden},
     {"Fade When Idle", "Fades to a quarter after a few seconds without a hand key.", RowKind::toggle, on_off, {},
      get_hands_fade, set_hands_fade, nullptr, nullptr, nullptr, hands_on},
     {"HUD Size", "", RowKind::number, {},
@@ -1618,7 +1645,7 @@ extern std::array<SettingRow, 160> mod_rows_table; // the Mods page (port/ui/mod
 namespace {
 
 bool cheats_shown() {
-    return port_settings.cheats_shown != 0; // (the logo's five clicks: port/ui/player_ui.cpp)
+    return port_settings.cheats_shown != 0 && gameplay_on(); // (and Gameplay Changes on: cheats change the game) // (the logo's five clicks: port/ui/player_ui.cpp)
 }
 
 const SettingTab tabs[] = {

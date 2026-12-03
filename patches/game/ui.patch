@@ -2791,7 +2791,7 @@ index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f83
 +
 +#endif
 diff --git a/src/game/ui/menu_screens.c b/src/game/ui/menu_screens.c
-index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad9b9fd340 100644
+index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..f887422e82063da2e0dc149664287b6f9018168c 100644
 --- a/src/game/ui/menu_screens.c
 +++ b/src/game/ui/menu_screens.c
 @@ -4,6 +4,7 @@
@@ -4846,7 +4846,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
                      break;
                  case 8:
                      Sound_PlayMenu(1);
-@@ -6269,14 +6746,57 @@ static void Menu_UpdateSaveList(void) {
+@@ -6269,27 +6746,128 @@ static void Menu_UpdateSaveList(void) {
          }
          break;
      }
@@ -4858,30 +4858,63 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
  
  /* The options screen: moves the cursor over its seven lines, changes the option under it, draws the parts, and
     fades the screen in and out. */
-+/* PC: the Settings lines shown. Not Sound (stereo or mono: the PC's sound is stereo), and Vibration only while a
-+   controller is connected. The lines under one not shown move up into its place. */
++/* PC: the Settings lines shown. Line 0 is not Sound (stereo or mono: the PC's sound is stereo) but Gameplay Changes
++   (port_gameplay_changes), shown last; Vibration only while a controller is connected. The lines move into the places
++   of those not shown, and line 0 below the others. */
 +#define OPTIONS_LINE_GS_Y 31920 /* the first line's top, and the lines' spacing (the disc's option_para.dat) */
 +#define OPTIONS_LINE_STEP 240
 +
 +static s32 Options_LineShown(s32 line) {
-+    if (line == 0) {
-+        return 0;
-+    }
 +    if (line == 4) {
 +        return port_controller_connected();
 +    }
 +    return 1;
 +}
 +
-+/* A line's place among those shown */
++/* A line's place among those shown: lines 1 to 6 in order, then line 0 */
 +static s32 Options_Place(s32 line) {
 +    s32 place = 0;
 +    s32 i;
 +
-+    for (i = 0; i < line; i++) {
++    for (i = 1; i < (line == 0 ? 7 : line); i++) {
 +        place += Options_LineShown(i);
 +    }
 +    return place;
++}
++
++/* How many lines are shown, and the line shown at `place` */
++static s32 Options_ShownCount(void) {
++    return Options_Place(0) + 1;
++}
++static s32 Options_LineAt(s32 place) {
++    s32 line;
++
++    for (line = 0; line < 7; line++) {
++        if (Options_LineShown(line) && Options_Place(line) == place) {
++            return line;
++        }
++    }
++    return 0;
++}
++
++/* Line 0's words, in the menus' letters where Sound's were (its name's and its value's left, the lines' top) */
++#define GAMEPLAY_NAME_GS_X  29520
++#define GAMEPLAY_VALUE_GS_X 33440
++static void Options_DrawGameplayLine(void) {
++    GsPackedWord pen;
++    u16 text[32];
++
++    pen.raw = 0x0A0AAE607C307080;
++    pen.f.mid16 = OPTIONS_LINE_GS_Y + Options_Place(0) * OPTIONS_LINE_STEP;
++    MenuText_SetColor(menu_draw_color);
++    pen.f.lo16 = GAMEPLAY_NAME_GS_X;
++    Menu_AsciiText("Gameplay Changes", text, 32);
++    MenuText_SetPen(pen);
++    MenuText_DrawLine(text, 32);
++    pen.f.lo16 = GAMEPLAY_VALUE_GS_X;
++    Menu_AsciiText(port_gameplay_changes() ? "On" : "Off", text, 32);
++    MenuText_SetPen(pen);
++    MenuText_DrawLine(text, 32);
 +}
 +
 +/* The line a part stands on (its band), -1 for the frame and the title */
@@ -4902,16 +4935,23 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
      u32 full_alpha;
 +    static SpritePacket moved[64]; /* PC: the parts of lines moved up (MenuSprite_Draw's copies) */
  
-     if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
-         context->selection--;
-@@ -6287,6 +6807,26 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
-     }
-     context->selection += 7;
-     context->selection %= 7;
-+    /* PC: past the lines not shown, the way the cursor went */
-+    while (!Options_LineShown(context->selection)) {
-+        context->selection = (context->selection + ((menu_buttons & PAD_UP) ? 6 : 1)) % 7;
++    /* PC: up and down by the lines' places (line 0 last; past the lines not shown) */
++    if (system_screen_state == 0 || context->selection < 0 || context->selection >= 7 ||
++        !Options_LineShown(context->selection)) { /* (opening: the top line) */
++        context->selection = Options_LineAt(0);
 +    }
+     if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
+-        context->selection--;
++        context->selection =
++            Options_LineAt((Options_Place(context->selection) + Options_ShownCount() - 1) % Options_ShownCount());
+         Sound_PlayMenu(1);
+     } else if ((menu_buttons & PAD_DOWN) && menu_input_enabled != 0) {
+-        context->selection++;
++        context->selection = Options_LineAt((Options_Place(context->selection) + 1) % Options_ShownCount());
+         Sound_PlayMenu(1);
+     }
+-    context->selection += 7;
+-    context->selection %= 7;
 +    if (game_options[0] == 0) { /* PC: mono from a save: stereo, the only sound now */
 +        game_options[0] = 1;
 +        SoundDriver_SetStereo();
@@ -4930,8 +4970,17 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
 +    }
  
      switch (context->selection) {
-     case 0:
-@@ -6370,9 +6910,24 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
+-    case 0:
++    case 0: /* PC: Gameplay Changes, on or off (the PS2's Sound below is never reached) */
++        if ((menu_buttons & (PAD_LEFT | PAD_RIGHT)) && menu_input_enabled != 0) {
++            Sound_PlayMenu(1);
++            port_set_gameplay_changes(!port_gameplay_changes());
++        }
++        break;
+         if ((menu_buttons & (PAD_LEFT | PAD_RIGHT)) && menu_input_enabled != 0) {
+             Sound_PlayMenu(1);
+             if (sound_mode_change != 1) {
+@@ -6370,11 +6948,31 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
      }
  
      for (i = 0; i < option_part_count; i++) {
@@ -4941,8 +4990,12 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
 +        SpritePacket *part = &option_parts[i];
 +        s32 line = Options_PartLine(part);
 +
-+        /* PC: a line not shown, not drawn; one under it moved up */
++        /* PC: a line not shown, not drawn; one under it moved up; line 0's words (Sound's) not drawn, its orb moved
++           down to its place */
 +        if (line >= 0 && !Options_LineShown(line)) {
++            continue;
++        }
++        if (line == 0 && part->kind == 1) {
 +            continue;
 +        }
 +        if (line >= 0 && Options_Place(line) != line && i < 64) {
@@ -4958,8 +5011,11 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
 +        MenuSprite_Draw((sptr)part, kind + 1000, context->selection, (int)screen_part_alphas[i]);
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
++    Options_DrawGameplayLine(); /* PC */
  
-@@ -6509,6 +7064,401 @@ static void Menu_ReadButtonSettings(void) {
+     if ((menu_buttons & PAD_CIRCLE) && menu_input_enabled != 0) {
+         Sound_PlayMenu(2);
+@@ -6509,6 +7107,401 @@ static void Menu_ReadButtonSettings(void) {
  static const MenuPadBitTable pad_bit_table = { { 0x0010, 0x0040, 0x0020, 0x0080, 0x0400, 0x0100, 0x1000, 0x4000, 0x2000, 0x8000, 0x0800, 0x0200 } };
  
  /* The button screen: picks a button for each of twelve actions, refuses to leave while two actions share one, and fades its parts. */
@@ -5361,7 +5417,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
  static void Menu_UpdateButtonConfig(void) {
      MenuPadBitTable pad_bits = pad_bit_table;
      MenuCursorBar bar;
-@@ -6528,6 +7478,10 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6528,6 +7521,10 @@ static void Menu_UpdateButtonConfig(void) {
      s32 other;
      u32 full_alpha;
  
@@ -5372,7 +5428,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
      if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
          if (button_prompt == 0) {
              Sound_PlayMenu(1);
-@@ -6553,6 +7507,11 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6553,6 +7550,11 @@ static void Menu_UpdateButtonConfig(void) {
      line_count = choice_count + 1;
      button_line += line_count;
      button_line %= line_count;
@@ -5384,7 +5440,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
  
      wrap = choice_count; // match: a second variable, set here, is what retail keeps in $16 for the two divisions
      for (i = 0; i < wrap; i++) {
-@@ -6625,14 +7584,14 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6625,14 +7627,14 @@ static void Menu_UpdateButtonConfig(void) {
          switch (kind) {
          case 2:
              if (button_prompt != 0) {
@@ -5402,7 +5458,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
              }
              break;
          case 0x18:
-@@ -6656,7 +7615,7 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6656,7 +7658,7 @@ static void Menu_UpdateButtonConfig(void) {
                  D_00446DF4 = 0;
                  D_00446DF8 = 0;
              }
@@ -5411,7 +5467,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
              break;
          case 0x21:
              if (D_00446E00 == 0) {
-@@ -6664,11 +7623,11 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6664,11 +7666,11 @@ static void Menu_UpdateButtonConfig(void) {
              }
              D_00446E04 = button_choices_shown[D_00446E00];
              // match: called as returning a value, which keeps $2 out of the count's increment
@@ -5425,7 +5481,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
              break;
          }
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
-@@ -6891,16 +7850,16 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6891,16 +7893,16 @@ static void Menu_UpdateCardCheck(void) {
              ((void (*)(u8))Menu_SetBlendMode)(mc_mess_parts[i].blend_mode); // match: called as returning nothing, which frees $2 for the switch
              switch (card_screen_state.dialog_id) {
              case 0x10:
@@ -5446,7 +5502,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
                  break;
              }
              Menu_SetBlendMode(0);
-@@ -6908,6 +7867,9 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6908,6 +7910,9 @@ static void Menu_UpdateCardCheck(void) {
      }
  
      if (card_screen_state.skip_drawing == 0) {
@@ -5456,7 +5512,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
          bar.first.f.lo16 = 0x75D0;
          bar.first.f.mid16 = card_screen_state.selected_card * 0xE0 + 0x8250;
          bar.first.f.mid24 = 0xDBBA0;
-@@ -7043,7 +8005,7 @@ static void Menu_UpdateBrightness(void) {
+@@ -7043,7 +8048,7 @@ static void Menu_UpdateBrightness(void) {
      for (i = 0; i < bright_part_count; i++) {
          kind = bright_parts[i].handler_index;
          Menu_SetBlendMode(bright_parts[i].blend_mode);
@@ -5465,7 +5521,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
          Menu_SetBlendMode(0);
      }
      switch (system_screen_state) {
-@@ -7097,7 +8059,7 @@ static void Menu_WaitForCancel(void) {
+@@ -7097,7 +8102,7 @@ static void Menu_WaitForCancel(void) {
     text drawer returns, nothing without a text. */
  static int Menu_DrawEquipItemText(s32 index) {
      DataNode *node;
@@ -5474,7 +5530,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
      s32 slot;
      s32 entry;
      GsPackedWord word;
-@@ -7112,6 +8074,7 @@ static int Menu_DrawEquipItemText(s32 index) {
+@@ -7112,6 +8117,7 @@ static int Menu_DrawEquipItemText(s32 index) {
          MenuDraw_SetGsRegister(GS_REG_TEST_1, 0x30000);
          return MenuText_DrawWrappedLong((u16 *)(table + entry), 0x1B);
      }
@@ -5482,7 +5538,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..e9e8e14c709e470cf9310d0307c2e5ad
  }
  
  /* If the item list has anything: names its five models and chains the five load nodes for them. */
-@@ -7461,7 +8424,7 @@ void Menu_DrawBrightness(s32 level) {
+@@ -7461,7 +8467,7 @@ void Menu_DrawBrightness(s32 level) {
      cursor[1].as_int = 0xFFFFF;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 5;

@@ -373,7 +373,7 @@ void Hands_DrawCross(void) {
     int card;
     int count;
 
-    if (!port_hands.enabled || game_options[9] == 0 || map_draw_state.hud_shown == 0) {
+    if (!port_hands_on() || game_options[9] == 0 || map_draw_state.hud_shown == 0) {
         return;
     }
     update_pictures();
