@@ -192,7 +192,8 @@ private:
         // (own_first: no stencil; program 0x280's decals' own depth drawn before the run, which writes none: settle_run)
         // (own_after, PORT_SCENE_DEPTH_NEARER: no stencil; the run writes no depth, then its own depth where nearer than
         // what is there: own_depth_after)
-        enum class Stencil : uint8_t { off, mark_won, reset_won, own_first, own_after } stencil = Stencil::off;
+        // (test_won: drawn only where decal_won is set, kept; clear_won: decal_won cleared where set, nothing else drawn)
+        enum class Stencil : uint8_t { off, mark_won, reset_won, own_first, own_after, test_won, clear_won } stencil = Stencil::off;
     };
     struct RunState {
         bool open = false, after_clear = false;
@@ -247,6 +248,7 @@ private:
     void own_depth_after(const Pending &r, Vulkan::CommandBuffer &c);
     // (own_depth_first's and own_depth_after's) the run's calls again with no colour and their own depth, by compare
     void own_depth(const Pending &r, VkCompareOp compare, Vulkan::CommandBuffer &c);
+    void clear_won(const Pending &r, const RunKey &own, Vulkan::CommandBuffer &c);
     void draw_run(const Pending &r, Vulkan::CommandBuffer &c); // (the run's calls: one draw, or one indirect draw)
     void bind_records(const Pass &pass, const Draw &d, Vulkan::CommandBuffer &c);
     void bind_own(const Scene &scene, const Pass &pass, const Draw &d, const Material &m, Vulkan::CommandBuffer &c);

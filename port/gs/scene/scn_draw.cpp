@@ -1170,11 +1170,17 @@ void Drawer::set_call_state(const RunKey &key, CommandBuffer &c) {
     }
     c.set_color_write_mask(key.mask);
     // (exact Z's settle: the stencil's decal_won bit, pcr_canvas.cpp's mark_decal_won and settle_decal_depth)
-    c.set_stencil_test(key.stencil == RunKey::Stencil::mark_won || key.stencil == RunKey::Stencil::reset_won);
-    if (key.stencil == RunKey::Stencil::mark_won) {
+    // (own_after: PORT_SCENE_DEPTH_NEARER's colour pass, marking as mark_won does)
+    const bool marks = key.stencil == RunKey::Stencil::mark_won || key.stencil == RunKey::Stencil::own_after;
+    const bool tests = key.stencil == RunKey::Stencil::reset_won || key.stencil == RunKey::Stencil::test_won;
+    c.set_stencil_test(marks || tests || key.stencil == RunKey::Stencil::clear_won);
+    if (marks) {
         c.set_stencil_ops(VK_COMPARE_OP_ALWAYS, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP);
         c.set_stencil_reference(decal_won, decal_won, decal_won);
-    } else if (key.stencil == RunKey::Stencil::reset_won) {
+    } else if (tests) {
+        c.set_stencil_ops(VK_COMPARE_OP_EQUAL, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP);
+        c.set_stencil_reference(decal_won, decal_won, decal_won);
+    } else if (key.stencil == RunKey::Stencil::clear_won) {
         c.set_stencil_ops(VK_COMPARE_OP_EQUAL, VK_STENCIL_OP_ZERO, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP);
         c.set_stencil_reference(decal_won, decal_won, decal_won);
     }
@@ -1295,9 +1301,11 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         key.alpha_one = records && blend_runs_ && alpha_one(m, i) && pass.kind != PassKind::first_draw &&
                         !m.picture_layer && m.fuse == no_material;
         key.stencil = key.zwrite && settles(pass, m, rec) ? RunKey::Stencil::mark_won : RunKey::Stencil::off;
-        if (key.stencil == RunKey::Stencil::mark_won && m.program == Program::nd280) {
+        if (key.stencil == RunKey::Stencil::mark_won && m.program == Program::nd280 && ap.mode == 0) {
             // (program 0x280's decals, about 1,900 a picture at 009's fire: their own depth first, then their colour
-            // writing none, own_depth_first; pcr_canvas.cpp's decal_depth_first)
+            // writing none, own_depth_first; pcr_canvas.cpp's decal_depth_first. Not a pass of the alpha test's
+            // (mode 1): its own depth, drawn without the test, covered its see-through texels too, and a cobweb's
+            // whole quad hid the door behind it, 2026-12-03; such a pass is settled where it won, settle_run)
             key.stencil = RunKey::Stencil::own_first;
             key.zwrite = false;
         } else if (key.stencil == RunKey::Stencil::mark_won && settle_nearer_) {
@@ -1386,8 +1394,11 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     // triangle's provoking vertex, which the run's own records would have)
     push_record(c, r.first_record + prepared_.own_offset);
     draw_run(r, c);
+    // (the own depth only where the decal won, decal_won kept by the reset: drawn without the decal's alpha test, it
+    // wrote its own depth over its triangles' see-through texels too, and a door drawn after a cobweb over it lost to
+    // the web's whole quad, the wall behind showing through; 2026-12-03)
     RunKey own = reset;
-    own.stencil = RunKey::Stencil::off;
+    own.stencil = RunKey::Stencil::test_won;
     own.zcompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
     own.viewport.maxDepth = own_depth_most_;
     set_call_state(own, c);
@@ -1395,6 +1406,7 @@ void Drawer::settle_run(const Pending &r, CommandBuffer &c) {
     c.set_depth_compare(VK_COMPARE_OP_GREATER_OR_EQUAL);
     push_record(c, r.first_record + prepared_.own_offset);
     draw_run(r, c);
+    clear_won(r, own, c);
     set_call_state(r.key, c);
     c.set_viewport(r.key.viewport);
     c.set_depth_compare(r.key.zcompare);
@@ -1437,7 +1449,9 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
     own.ztest = own.zwrite = true;
     own.blend = false;
     own.mask = 0;
-    own.stencil = RunKey::Stencil::off;
+    // (own_after: only where the colour pass won, as settle_run's own depth; own_first has nothing marked yet)
+    const bool after = r.key.stencil == RunKey::Stencil::own_after;
+    own.stencil = after ? RunKey::Stencil::test_won : RunKey::Stencil::off;
     own.zcompare = compare;
     own.viewport.minDepth = 0.0f;
     own.viewport.maxDepth = own_depth_most_;
@@ -1446,11 +1460,26 @@ void Drawer::own_depth(const Pending &r, VkCompareOp compare, CommandBuffer &c) 
     c.set_depth_compare(compare);
     push_record(c, r.first_record + prepared_.own_offset);
     draw_run(r, c);
+    if (after) {
+        clear_won(r, own, c);
+    }
     set_call_state(r.key, c);
     c.set_viewport(r.key.viewport);
     c.set_depth_compare(r.key.zcompare);
     push_record(c, r.first_record);
     counts_.settled_runs++;
+}
+
+// The run's triangles once more, drawing nothing but decal_won cleared where it is set, so that the next run's marks
+// start from none (own: the own depth's state, whose program and records it uses)
+void Drawer::clear_won(const Pending &r, const RunKey &own, CommandBuffer &c) {
+    RunKey clear = own;
+    clear.ztest = clear.zwrite = false;
+    clear.stencil = RunKey::Stencil::clear_won;
+    clear.zcompare = VK_COMPARE_OP_ALWAYS;
+    set_call_state(clear, c);
+    c.set_depth_compare(VK_COMPARE_OP_ALWAYS);
+    draw_run(r, c);
 }
 
 // ---- The pipelines drawn with, listed (pipeline_set) ----
@@ -1613,6 +1642,12 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
                     if (settle && (key.zwrite || dynamic_ds_)) {
                         key.stencil = RunKey::Stencil::mark_won;
                         list(key);
+                        if (settle_nearer_) { // (PORT_SCENE_DEPTH_NEARER's colour, writing no depth, marking)
+                            RunKey after = key;
+                            after.zwrite = false;
+                            after.stencil = RunKey::Stencil::own_after;
+                            list(after);
+                        }
                     }
                 }
             }
@@ -1628,11 +1663,19 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
                 canonical(key);
                 key.stencil = RunKey::Stencil::reset_won; // (the reset)
                 list(key);
-                key.stencil = RunKey::Stencil::off; // (the own depth)
+                key.stencil = RunKey::Stencil::off; // (program 0x280's own depth first)
                 key.zcompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+                list(key);
+                key.stencil = RunKey::Stencil::test_won; // (the own depth where the decal won)
                 list(key);
                 key.zcompare = VK_COMPARE_OP_GREATER; // (PORT_SCENE_DEPTH_NEARER's own depth, own_depth_after)
                 list(key);
+                RunKey clear = key; // (decal_won cleared, clear_won)
+                clear.ztest = clear.zwrite = false;
+                clear.zcompare = VK_COMPARE_OP_ALWAYS;
+                clear.stencil = RunKey::Stencil::clear_won;
+                canonical(clear);
+                list(clear);
             }
             cmd->end_render_pass();
         }
