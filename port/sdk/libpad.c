@@ -523,6 +523,20 @@ static void sdl_open_first(void) {
 
 static int use_sdl;
 
+int port_pc_title(void) {
+    if (port_options.input != NULL) {
+        const char *pc = getenv("KF4_PC_TITLE");
+
+        return pc != NULL && pc[0] == '1';
+    }
+    return 1;
+}
+
+void port_quit_game(void) {
+    port_event("quit (the game's menu)");
+    exit(0);
+}
+
 int port_controller_connected(void) {
     return !port_button_config_as_keys();
 }

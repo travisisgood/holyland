@@ -205,6 +205,11 @@ int port_stamina_recovery(void);
 int port_button_config_as_keys(void);
 /* 1 while a controller is connected (a pad script counts as one): the game's Settings show Vibration */
 int port_controller_connected(void);
+/* 1 for the PC's title: no PRESS START screen, the menu straight after the logos (0 under a pad script, so the
+   recorded runs keep the PS2's; KF4_PC_TITLE=1 gives a script the PC's) */
+int port_pc_title(void);
+/* Quits to the desktop, as closing the window does */
+void port_quit_game(void) __attribute__((noreturn));
 /* (port/overlay/settings.c) the game's own options and Key Config, the player's: kept in settings.json's "game"
    rather than taken from each save. port_game_prefs_get: 1 and the stored ones, 0 when none are stored yet or there
    is no settings.json (a pad script, headless: the save's own, as on the PS2). port_game_prefs_put: stores them

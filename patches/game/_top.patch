@@ -33,7 +33,7 @@ index 19a0849cff5caa66c35a874b66837e6edf51cbd3..e08d71208b309dbd90d96fe0423a038f
  #ifndef NULL
  #define NULL ((void *)0)
 diff --git a/src/game/main.c b/src/game/main.c
-index 3f0568a1aceb94838d92be7376359d6377be4c3a..a22c9b253ed0936384ca2eb44aba44d3cbe53df4 100644
+index 3f0568a1aceb94838d92be7376359d6377be4c3a..61fa3fcbc5a64a3b6cb13e95a95cbb4065382646 100644
 --- a/src/game/main.c
 +++ b/src/game/main.c
 @@ -6,6 +6,8 @@
@@ -53,15 +53,16 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..a22c9b253ed0936384ca2eb44aba44d3
  void Vram_Clear(int, int);
  int SoundDriver_Init(void);
  void SoundDriver_ReleaseAll(void);
-@@ -23,6 +24,7 @@ void System_InitMemory(void);
+@@ -23,6 +24,8 @@ void System_InitMemory(void);
  void Input_Init(void);
  void Input_SetDefaultControls(void);
  void Game_SetDefaultOptions(void);
-+void Game_ApplyPlayerPrefs(void); /* PC: core/game.c */
++void Game_ApplyPlayerPrefs(void);
++int Game_HasPlayerPrefs(void); /* PC: core/game.c */
  void Timer_CountOverflow(void);
  int Timer_Setup(u32, int, int, void *);
  void Timer_Restart(void);
-@@ -37,7 +39,6 @@ void Packet_Init(void);
+@@ -37,7 +40,6 @@ void Packet_Init(void);
  void Wobble_ResetOscillators(void);
  void Game_ProjectHazeLayers(void);
  int Timer_GetTicks(void);
@@ -69,7 +70,7 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..a22c9b253ed0936384ca2eb44aba44d3
  int TitleMenu_Run(void);
  void Movie_PlayOpening(void);
  void GameLoop_ResetSystems(int);
-@@ -57,6 +58,7 @@ int main(void) {
+@@ -57,6 +59,7 @@ int main(void) {
      ((void (*)(int))Input_Init)(0); // match: retail passes a zero the function does not take
      Input_SetDefaultControls();
      Game_SetDefaultOptions();
@@ -77,3 +78,15 @@ index 3f0568a1aceb94838d92be7376359d6377be4c3a..a22c9b253ed0936384ca2eb44aba44d3
      sceGsSyncV(0);
      Timer_Setup(0, 0x1C1, 0xEA60, Timer_CountOverflow);
      Timer_Restart();
+@@ -85,7 +88,10 @@ int main(void) {
+             sceGsSyncV(0);
+             Vram_Clear(0, 0x4000);
+             if (TitleMenu_Run() == 0) {
+-                Menu_Run(5);
++                /* PC: the brightness screen only until the player has settings of their own (the first game) */
++                if (!Game_HasPlayerPrefs()) {
++                    Menu_Run(5);
++                }
+                 Movie_PlayOpening();
+             }
+             sceGsSyncV(0);
