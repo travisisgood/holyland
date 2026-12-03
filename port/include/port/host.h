@@ -205,6 +205,7 @@ int port_gameplay_changes(void);
 void port_set_gameplay_changes(int on);
 int port_move_speed(void);
 int port_run_cost(void);
+int port_fall_damage(void); /* percent of the PS2's fall damage, 0 to 100 (Player_TakeFallDamage) */
 int port_stamina_recovery(void);
 /* (the game's Key Config, ui/menu_screens.c; port/sdk/libpad.c) 1 while no controller is connected: the screen is the
    keyboard's (every key's action, in place of the DualShock's picture). With a controller the game's own, as on the

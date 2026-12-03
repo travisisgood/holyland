@@ -180,6 +180,7 @@ typedef struct {
     int move_speed;
     int run_cost;
     int stamina_recovery;
+    int fall_damage; /* settings.json's mods.fall_damage, percent of the PS2's (port_fall_damage()), 0 to 100 */
     /* the gold an enemy drops when the player kills it goes into his purse at once, with the pickup's notice
        (port_auto_loot_gold()); settings.json's mods.auto_loot_gold, off by default */
     int auto_loot_gold;

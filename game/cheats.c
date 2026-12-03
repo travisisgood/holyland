@@ -93,6 +93,22 @@ static int add_items(void) {
     return added;
 }
 
+/* Keys: one of each (ITEM_KEY_FIRST to ITEM_KEY_LAST, the unused one left out) */
+static int add_keys(void) {
+    int item, added = 0;
+
+    for (item = ITEM_KEY_FIRST; item <= ITEM_KEY_LAST; item++) {
+        if (item == ITEM_KEY_UNUSED || unlisted(item) || item_counts[item] != 0) {
+            continue;
+        }
+        item_counts[item] = 1;
+        added++;
+    }
+    return added;
+}
+
+#define GOLD_CAP 999999 /* (item/gold.c's GOLD_MAX) */
+
 static void max_magic(void) {
     player_state.mp_base = STAT_CAP;
     player_state.magic_base = STAT_CAP;
@@ -172,6 +188,14 @@ void Cheat_Poll(void) {
         max_magic();
         at += (size_t)snprintf(text + at, sizeof(text) - at, "MP %d, Magic Power %d; ", player_state.mp_max,
                                player_state.magic);
+    }
+    if (cheats & PORT_CHEAT_KEYS) {
+        n = add_keys();
+        at += (size_t)snprintf(text + at, sizeof(text) - at, "%d keys added; ", n);
+    }
+    if (cheats & PORT_CHEAT_GOLD) {
+        player_state.gold = GOLD_CAP;
+        at += (size_t)snprintf(text + at, sizeof(text) - at, "gold %d; ", GOLD_CAP);
     }
     if (at >= 2 && at < sizeof(text)) {
         text[at - 2] = 0; /* the last "; " */

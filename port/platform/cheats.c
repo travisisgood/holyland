@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "port/cheats.h"
+#include "port/host.h"
+#include "port/settings.h"
 
 static int requested;
 static int spell_level = 3;
@@ -24,6 +26,19 @@ void port_cheat_set_spell_level(int level) {
 
 int port_cheat_spell_level(void) {
     return spell_level;
+}
+
+int port_cheat_on(int toggle) {
+    return (port_settings.cheat_toggles & toggle) != 0 && port_gameplay_changes();
+}
+
+void port_cheat_set_on(int toggle, int on) {
+    if (on) {
+        port_settings.cheat_toggles |= toggle;
+    } else {
+        port_settings.cheat_toggles &= ~toggle;
+    }
+    port_settings_changed();
 }
 
 int port_cheat_take(void) {

@@ -78,6 +78,7 @@ typedef struct {
                               pickup's notice (port_auto_loot_gold; off by default) */
     int equipped_mark;     /* the shops' and the smith's lists show " (E)" after what is equipped (port_equipped_mark;
                               on by default) */
+    int fall_damage;       /* the damage a fall does, in percent of the PS2's (port_fall_damage; 100 by default) */
     int move_speed;        /* walking and running speed, and how fast it is gained and lost, in percent of the PS2's
                               (port_move_speed; 100 by default) */
     int run_cost;          /* the power gauge running drains, in percent of the PS2's (port_run_cost; 100) */
@@ -101,6 +102,7 @@ typedef struct {
     int quick_slot;        /* the slot of the quick save and quick load keys (port/include/port/quicksave.h) */
     int cheats_shown;      /* the player menu shows its Cheats tab; clicking the Holyland logo five times shows or
                               hides it (port/ui/player_ui.cpp; off by default) */
+    int cheat_toggles;     /* the Cheats tab's toggles that stay on (PORT_CHEAT_UNLIMITED_STAMINA ...: port/include/port/cheats.h) */
     int setup_version;     /* the first-start setup's version the player last went through (port/ui/setup_model.hpp's
                               SETUP_VERSION); below it, the setup shows at the next start. 0 (absent): never seen */
 } PortSettings;

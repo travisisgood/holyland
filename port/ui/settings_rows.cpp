@@ -804,6 +804,17 @@ void set_move_speed(int percent) {
     port_settings.move_speed = port_options.move_speed = percent;
     changed();
 }
+const Choice fall_damages[] = {{"100% (Original)", 100}, {"50%", 50}, {"25%", 25}, {"None", 0}};
+int get_fall_damage() {
+    if (!gameplay_on()) {
+        return port_settings.fall_damage;
+    }
+    return port_fall_damage();
+}
+void set_fall_damage(int percent) {
+    port_settings.fall_damage = port_options.fall_damage = percent;
+    changed();
+}
 const Choice run_costs[] = {{"100% (Original)", 100}, {"75%", 75}, {"50%", 50}, {"25%", 25}, {"None", 0}};
 int get_run_cost() {
     if (!gameplay_on()) {
@@ -1305,6 +1316,19 @@ void give_all() {
 const char *cheat_message() {
     return port_cheat_message();
 }
+void give_keys() {
+    port_cheat_request(PORT_CHEAT_KEYS);
+}
+void give_gold() {
+    port_cheat_request(PORT_CHEAT_GOLD);
+}
+// the toggles that stay on (saved): one getter and setter each
+template <int Toggle> int get_cheat_toggle() {
+    return (port_settings.cheat_toggles & Toggle) != 0;
+}
+template <int Toggle> void set_cheat_toggle(int on) {
+    port_cheat_set_on(Toggle, on);
+}
 int get_enemies_ignore() {
     return port_enemies_ignore();
 }
@@ -1441,6 +1465,11 @@ const SettingRow gameplay_rows[] = {
      "How fast the power gauge refills after a swing, and how soon it starts. 100% is the original.",
      RowKind::choice, stamina_recoveries, {}, get_stamina_recovery, set_stamina_recovery, nullptr, nullptr, nullptr,
      gameplay_on, nullptr},
+    {"Fall Damage",
+     "How much a fall hurts, and whether a hard landing slows you. 100% is the original. A fall out of the world "
+     "still ends you.",
+     RowKind::choice, fall_damages, {}, get_fall_damage, set_fall_damage, nullptr, nullptr, nullptr, gameplay_on,
+     nullptr},
     {"Camera Jolt on Hit", "Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.",
      RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, gameplay_on, jolt_overridden},
     {"Auto-Loot Gold", "Picks up gold from defeated enemies automatically.", RowKind::toggle, on_off, {},
@@ -1562,8 +1591,17 @@ const SettingRow report_rows[] = {
 
 const SettingRow cheats_rows[] = {
     {"Cheats", "", RowKind::heading},
-    {"Invincible", "No HP lost. Off again at the next start.", RowKind::toggle, on_off, {}, get_invincible,
-     set_invincible},
+    {"Invincible (God Mode)", "No HP lost. Off again at the next start.", RowKind::toggle, on_off, {},
+     get_invincible, set_invincible},
+    {"Unlimited Stamina", "The power gauge stays full: run as long as you like, every swing at full strength. Stays "
+     "on.",
+     RowKind::toggle, on_off, {}, get_cheat_toggle<PORT_CHEAT_UNLIMITED_STAMINA>,
+     set_cheat_toggle<PORT_CHEAT_UNLIMITED_STAMINA>},
+    {"Unlimited Magic", "MP stays full and the magic gauge stays charged (not while magic is sealed). Stays on.",
+     RowKind::toggle, on_off, {}, get_cheat_toggle<PORT_CHEAT_UNLIMITED_MAGIC>,
+     set_cheat_toggle<PORT_CHEAT_UNLIMITED_MAGIC>},
+    {"No Equipment Wear", "Weapons and armour never lose condition. Stays on.", RowKind::toggle, on_off, {},
+     get_cheat_toggle<PORT_CHEAT_NO_WEAR>, set_cheat_toggle<PORT_CHEAT_NO_WEAR>},
     {"Enemies Ignore You", "Enemies never notice you, and one you hit goes back to what it was doing. Off again at "
      "the next start.",
      RowKind::toggle, on_off, {}, get_enemies_ignore, set_enemies_ignore},
@@ -1636,6 +1674,11 @@ const SettingRow cheats_rows[] = {
      nullptr, nullptr, cheat_message},
     {"Max Magic", cheat_help, RowKind::action, {}, {}, nullptr, nullptr, give_magic, nullptr, nullptr, nullptr, nullptr,
      cheat_message},
+    {"Give All Keys", "One of every door key. Doors that open by the story's events stay as they are. Applied once you "
+     "are in play; a save made after keeps it.",
+     RowKind::action, {}, {}, nullptr, nullptr, give_keys, nullptr, nullptr, nullptr, nullptr, cheat_message},
+    {"Max Gold", cheat_help, RowKind::action, {}, {}, nullptr, nullptr, give_gold, nullptr, nullptr, nullptr,
+     nullptr, cheat_message},
     {"Give Everything", cheat_help, RowKind::action, {}, {}, nullptr, nullptr, give_all, nullptr, nullptr, nullptr,
      nullptr, cheat_message},
 };

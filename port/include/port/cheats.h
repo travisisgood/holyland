@@ -15,6 +15,16 @@ extern "C" {
 #define PORT_CHEAT_EQUIPMENT 2 /* one of every weapon and worn item */
 #define PORT_CHEAT_ITEMS 4     /* the carried items, 99 of each (one of a one-of-a-kind item); no keys */
 #define PORT_CHEAT_MAGIC 8     /* MP and Magic Power at 999 (the game's own cap), MP full */
+#define PORT_CHEAT_KEYS 16     /* one of every key (the doors' keys, type 3) */
+#define PORT_CHEAT_GOLD 32     /* gold at the game's cap (999999) */
+
+/* The cheats that stay on (the Cheats tab's toggles, saved in settings.json's "cheats"): each a bit of
+   port_settings.cheat_toggles. port_cheat_on gives 1 only with Gameplay Changes on too. */
+#define PORT_CHEAT_UNLIMITED_STAMINA 1  /* the power gauge stays full: running and swinging take nothing */
+#define PORT_CHEAT_UNLIMITED_MAGIC 2    /* MP stays full and the magic gauge charged */
+#define PORT_CHEAT_NO_WEAR 4            /* weapons and worn items never lose condition (Attack_WearWeapon, ...) */
+int port_cheat_on(int toggle);
+void port_cheat_set_on(int toggle, int on);
 
 /* Asks for the cheats (PORT_CHEAT_ bits), taken once the player is in play */
 void port_cheat_request(int cheats);

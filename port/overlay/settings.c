@@ -19,7 +19,7 @@
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
-                    "move_speed": 100, "run_cost": 100, "stamina_recovery": 100,
+                    "move_speed": 100, "run_cost": 100, "fall_damage": 100, "stamina_recovery": 100,
                     "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
                     "attack_tracking": 100, "sidestep_room": 100, "gameplay_changes": true},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
@@ -92,6 +92,7 @@ PortSettings port_settings = {
     .frame_rate = 30,
     .door_speed = 1,
     .move_speed = 100,
+    .fall_damage = 100,
     .run_cost = 100,
     .stamina_recovery = 100,
     .equipped_mark = 0,
@@ -159,6 +160,7 @@ static void gameplay_gate(void) {
     }
     port_options.move_speed = 100;
     port_options.run_cost = 100;
+    port_options.fall_damage = 100;
     port_options.stamina_recovery = 100;
     port_options.instant_smith = 0;
     port_options.attack_tracking = 100;
@@ -193,6 +195,7 @@ void port_set_gameplay_changes(int on) {
         }
         port_options.move_speed = s->move_speed;
         port_options.run_cost = s->run_cost;
+        port_options.fall_damage = s->fall_damage;
         port_options.stamina_recovery = s->stamina_recovery;
         port_options.instant_smith = s->instant_smith;
         port_options.attack_tracking = s->attack_tracking;
@@ -204,6 +207,9 @@ void port_set_gameplay_changes(int on) {
 
 int port_move_speed(void) {
     return percent_within(port_options.move_speed, 50, 300);
+}
+int port_fall_damage(void) {
+    return percent_within(port_options.fall_damage, 0, 100);
 }
 int port_run_cost(void) {
     return percent_within(port_options.run_cost, 0, 100);
@@ -301,6 +307,8 @@ static void make_folders(const char *folder) {
    pause_button). Absent until the game first stores them. */
 static void put(cJSON *parent, const char *key, cJSON *value);
 static cJSON *section(const char *key);
+/* settings.json's "cheats": the Cheats tab's toggles, bit i of cheat_toggles each (PORT_CHEAT_UNLIMITED_STAMINA ...) */
+static const char *const cheat_names[] = {"unlimited_stamina", "unlimited_magic", "no_wear"};
 static struct {
     int have;
     PortGamePrefs prefs;
@@ -715,6 +723,7 @@ void port_settings_load(void) {
     s->myus_necklace = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "myus_necklace", s->myus_necklace);
     s->door_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "door_speed", s->door_speed, 1, 8);
     s->move_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "move_speed", s->move_speed, 50, 300);
+    s->fall_damage = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "fall_damage", s->fall_damage, 0, 100);
     s->run_cost = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "run_cost", s->run_cost, 0, 100);
     s->stamina_recovery = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "stamina_recovery",
         s->stamina_recovery, 50, 400);
@@ -748,6 +757,18 @@ void port_settings_load(void) {
     s->save_slot = (int)read_number(overlay, "save_slot", s->save_slot, 0, 9);
     s->quick_slot = (int)read_number(overlay, "quick_slot", s->quick_slot, 0, 9);
     s->cheats_shown = read_bool(overlay, "cheats_shown", s->cheats_shown);
+    {
+        cJSON *cheats = cJSON_GetObjectItemCaseSensitive(document, "cheats");
+        int i;
+
+        for (i = 0; i < (int)(sizeof(cheat_names) / sizeof(cheat_names[0])); i++) {
+            if (read_bool(cheats, cheat_names[i], (s->cheat_toggles >> i) & 1)) {
+                s->cheat_toggles |= 1 << i;
+            } else {
+                s->cheat_toggles &= ~(1 << i);
+            }
+        }
+    }
     s->setup_version = (int)read_number(overlay, "setup_version", s->setup_version, 0, 1000000);
 
     /* the command line wins for this run: a switch it turned off stays off */
@@ -800,6 +821,7 @@ void port_settings_load(void) {
     port_options.equipped_mark = s->equipped_mark; /* (no command-line switch) */
     port_options.move_speed = s->move_speed;       /* (the same) */
     port_options.run_cost = s->run_cost;
+    port_options.fall_damage = s->fall_damage;
     port_options.stamina_recovery = s->stamina_recovery;
     port_options.item_categories = s->item_categories; /* (no command-line switch) */
     port_options.detailed_notices = s->detailed_notices; /* (no command-line switch) */
@@ -1021,6 +1043,7 @@ void port_settings_save(void) {
     put(section("mods"), "no_hit_jolt", cJSON_CreateBool(s->no_hit_jolt));
     put(section("mods"), "door_speed", cJSON_CreateNumber(s->door_speed));
     put(section("mods"), "move_speed", cJSON_CreateNumber(s->move_speed));
+    put(section("mods"), "fall_damage", cJSON_CreateNumber(s->fall_damage));
     put(section("mods"), "run_cost", cJSON_CreateNumber(s->run_cost));
     put(section("mods"), "stamina_recovery", cJSON_CreateNumber(s->stamina_recovery));
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));
@@ -1042,6 +1065,13 @@ void port_settings_save(void) {
     put(overlay, "save_slot", cJSON_CreateNumber(s->save_slot));
     put(overlay, "quick_slot", cJSON_CreateNumber(s->quick_slot));
     put(overlay, "cheats_shown", cJSON_CreateBool(s->cheats_shown));
+    {
+        int i;
+
+        for (i = 0; i < (int)(sizeof(cheat_names) / sizeof(cheat_names[0])); i++) {
+            put(section("cheats"), cheat_names[i], cJSON_CreateBool((s->cheat_toggles >> i) & 1));
+        }
+    }
     put(overlay, "setup_version", cJSON_CreateNumber(s->setup_version));
 
     text = cJSON_Print(document);

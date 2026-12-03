@@ -396,6 +396,7 @@ static void parse_options(int argc, char **argv) {
 
     port_options.disc = getenv("KF4_DISC");
     port_options.door_speed = 1;
+    port_options.fall_damage = 100;
     port_options.move_speed = 100;       /* (settings.json's mods; no command-line switch) */
     port_options.run_cost = 100;
     port_options.stamina_recovery = 100;
