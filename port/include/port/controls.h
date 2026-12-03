@@ -25,6 +25,10 @@ int port_mouse_turning(void);
    gives what its recording held (run=), or nothing (`held` as it is: the action button runs). */
 unsigned int port_controls_run_held(unsigned int held, unsigned int action_bit);
 int port_controls_run_state(void); /* running (1) or not (0); -1 under a pad script */
+/* Jump (Gameplay Changes): a press of it in play, kept a few vblanks for the game to take (a press a moment before
+   landing still jumps); take gives 1 once for a press so kept, and forgets it */
+void port_controls_jump_press(void);
+int port_controls_take_jump(void);
 
 /* ---- Recording and replaying the PC's controls (port/sdk/libpad.c, --record-input and --input) ---- */
 int port_pad_script_run(void);                      /* the script's run= at this vblank; -1 none */
@@ -51,6 +55,7 @@ typedef enum {
     ACTION_SHORTCUT,      /* the item shortcut */
     ACTION_PAUSE,         /* in play pauses; anywhere else Start (skips a scene, unpauses, the title's choice) */
     ACTION_RUN,           /* running apart from the action key, keyboard and mouse only (port_controls_run_held) */
+    ACTION_JUMP,          /* a jump (Gameplay Changes only: port_controls_take_jump), Space */
     ACTION_CAPTURE_MOUSE, /* let the mouse go in play, or take it back (unbound by default) */
     /* Walking and looking */
     ACTION_LEFT_STICK_UP,
@@ -95,9 +100,9 @@ typedef enum {
     ACTION_SELECT,
     ACTION_QUICK_SAVE,   /* save states (port/include/port/savestate.h), the quick slot: F5, F7 */
     ACTION_QUICK_LOAD,
-    ACTION_GAME_SAVE,     /* quick saves (port/include/port/quicksave.h), any build: F2, F4 */
+    ACTION_GAME_SAVE,     /* quick saves (port/include/port/quicksave.h), any build: F2, F9 */
     ACTION_GAME_LOAD,
-    ACTION_GS_CAPTURE,    /* the debugging tools (port/include/port/debug.h): F9, F10, F12 */
+    ACTION_GS_CAPTURE,    /* the debugging tools (port/include/port/debug.h): F4, F10, F12 */
     ACTION_STATE_DUMP,
     ACTION_AUDIO_TAIL,
     ACTION_FLASH_RECORD,  /* the flash recorder (port/include/port/debug.h): F8 */

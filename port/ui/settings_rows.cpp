@@ -724,7 +724,7 @@ void reset_bindings() {
 
 const char binding_help[] =
     "Play actions work while you play; Menus actions in the menus, messages, shops and the title. So one key can do "
-    "both: Space attacks in play and switches lists in the menus. A key is marked red when two actions that work at "
+    "both: Space jumps in play and switches lists in the menus. A key is marked red when two actions that work at "
     "the same time share it.\nLeft and Right choose the slot; Enter (or a click on it) waits for the next key or "
     "button, which goes there. Delete (or a right click) empties the slot. F1 or five seconds stop the waiting.\n"
     "A controller uses the Controller buttons, as the PS2's: the game's own Key Config (System Config) decides what "
@@ -1532,7 +1532,7 @@ const SettingRow general_rows[] = {
     {"Mute", "", RowKind::toggle, on_off, {}, get_mute, set_mute},
     {"Quick Save", "", RowKind::heading},
     {"Quick Save Slot",
-     "The slot F2 and F4 use (unless changed). Quick saves are the game's own save, taken where you stand, and load in "
+     "The slot F2 and F9 use (unless changed). Quick saves are the game's own save, taken where you stand, and load in "
      "any version. The save points' saves are separate.",
      RowKind::choice, quick_slots, {}, get_quick_slot, set_quick_slot, nullptr, describe_quick_slot},
     {"Quick Save", "Saves when the menu closes (in play, not in menus, messages or events).", RowKind::action, {}, {},

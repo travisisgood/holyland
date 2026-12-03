@@ -138,6 +138,9 @@ std::string controls_preview(const SetupFlow &flow, PadFamily family) {
         line(out, key_glyph_rml("Mouse"), "Look");
         line(out, key_of(ACTION_RUN), "Run (Hold)");
         line(out, key_of(ACTION_USE), "Interact");
+        if (port_gameplay_changes()) {
+            line(out, key_of(ACTION_JUMP), "Jump");
+        }
     }
     out += caption("Rebind keys and buttons in F1 > Key Bindings.");
     return out + "</preview>";

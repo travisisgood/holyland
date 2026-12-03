@@ -24,7 +24,7 @@
    hides it, moving or clicking the mouse shows it again.
 
    A controller's buttons are the PS2 pad's (A cross, B circle, X square, Y triangle, the shoulders and triggers
-   L1 R1 L2 R2). F2 / F4 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
+   L1 R1 L2 R2). F2 / F9 take and load a quick save (port/platform/quicksave.c), F5 / F7 save and load the quick
    slot's save state, and F3 shows or hides the frame-rate counter.
 
    On the keyboard running is Run's (Left Shift, held), and the action key (F) only uses things. A controller
@@ -157,6 +157,7 @@ static const struct {
     [ACTION_RIGHT_STICK_LEFT] = {"right_stick_left", "Look stick left", 0},
     [ACTION_RIGHT_STICK_RIGHT] = {"right_stick_right", "Look stick right", 0},
     [ACTION_RUN] = {"run", "Run (hold)", 0},
+    [ACTION_JUMP] = {"jump", "Jump (Gameplay Changes)", 0},
     [ACTION_CAPTURE_MOUSE] = {"capture_mouse", "Free the mouse", 0},
     [ACTION_QUICK_SAVE] = {"quick_save", "Save state (debugging, same build)", 0},
     [ACTION_QUICK_LOAD] = {"quick_load", "Load state (debugging, same build)", 0},
@@ -322,6 +323,9 @@ int port_controls_action_used(int action) {
     if (action == ACTION_CINEMATIC_CAMERA || action == ACTION_FLY_UP || action == ACTION_FLY_DOWN) {
         return port_cinematic_enabled();
     }
+    if (action == ACTION_JUMP) {
+        return port_gameplay_changes();
+    }
     return action >= 0 && action < ACTION_COUNT;
 }
 
@@ -345,9 +349,9 @@ int port_controls_action_used(int action) {
 static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys' given at start) */
     /* Play and Menus: the keys and mouse buttons of before (2026-12: when they were the PS2 buttons'), each where it
        did something */
-    [ACTION_ATTACK] = {KEY(SPACE), MOUSE(1)},
+    [ACTION_ATTACK] = {MOUSE(1)},
     [ACTION_MAGIC] = {KEY(Q), MOUSE(3)},
-    [ACTION_USE] = {KEY(F), MOUSE(2)},
+    [ACTION_USE] = {KEY(F), KEY(E)}, /* (2026-12: E too; the middle button was Use's before) */
     [ACTION_OPEN_MENU] = {KEY(ESCAPE), KEY(TAB)},
     [ACTION_SHORTCUT] = {KEY(BACKSPACE)},
     [ACTION_PAUSE] = {KEY(RETURN), KEY(P)},
@@ -383,6 +387,7 @@ static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys'
     [ACTION_START] = {0, 0, PAD(START)},
     [ACTION_SELECT] = {0, 0, PAD(BACK)},
     [ACTION_RUN] = {KEY(LSHIFT)},
+    [ACTION_JUMP] = {KEY(SPACE)}, /* (2026-12: Space was Attack's before) */
     [ACTION_LEFT_STICK_UP] = {KEY(W), KEY(UP)},
     [ACTION_LEFT_STICK_DOWN] = {KEY(S), KEY(DOWN)},
     [ACTION_LEFT_STICK_LEFT] = {KEY(A)},
@@ -394,8 +399,8 @@ static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys'
     [ACTION_QUICK_SAVE] = {KEY(F5)},
     [ACTION_QUICK_LOAD] = {KEY(F7)},
     [ACTION_GAME_SAVE] = {KEY(F2)},
-    [ACTION_GAME_LOAD] = {KEY(F4)},
-    [ACTION_GS_CAPTURE] = {KEY(F9)},
+    [ACTION_GAME_LOAD] = {KEY(F9)}, /* (2026-12: F4 before; F9 was the GS capture's) */
+    [ACTION_GS_CAPTURE] = {KEY(F4)},
     [ACTION_STATE_DUMP] = {KEY(F10)},
     [ACTION_AUDIO_TAIL] = {KEY(F12)},
     [ACTION_FLASH_RECORD] = {KEY(F8)},
@@ -683,6 +688,29 @@ int port_mouse_turning(void) {
 
 /* Whether the player runs: Run held on the keyboard, or the controller's action button held; -1 under a pad
    script (what it held stands) */
+/* Jump: the vblank of the last press not yet taken (0 none); taken within JUMP_KEEP_VBLANKS of it (two of the
+   game's frames) */
+#define JUMP_KEEP_VBLANKS 4
+static volatile uint64_t jump_pressed_at;
+
+void port_controls_jump_press(void) {
+    jump_pressed_at = port_vblank_count() + 1; /* never 0 */
+}
+
+int port_controls_take_jump(void) {
+    uint64_t at = jump_pressed_at;
+
+    if (at == 0) {
+        return 0;
+    }
+    if (port_vblank_count() + 1 - at > JUMP_KEEP_VBLANKS) {
+        jump_pressed_at = 0;
+        return 0;
+    }
+    jump_pressed_at = 0;
+    return 1;
+}
+
 int port_controls_run_state(void) {
     if (port_options.input != NULL) {
         return -1;
@@ -1430,6 +1458,10 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         port_pad_record_event("game_load", port_quick_slot());
         port_quick_request_load(port_quick_slot());
         port_player_ui_notice_follow(port_quick_message, 3000);
+    }
+    if (gameplay && (edges >> ACTION_JUMP & 1u)) {
+        port_pad_record_event("jump", 0);
+        port_controls_jump_press();
     }
     if (edges >> ACTION_GS_CAPTURE & 1u) {
         port_debug_request_gs_capture();

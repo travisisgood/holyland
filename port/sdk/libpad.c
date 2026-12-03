@@ -27,7 +27,7 @@
        <vblank> look <yaw> <pitch>       the mouse's turn one port_mouse_look call gave (C99 hex floats)
        <vblank> event <name> [<slot>]    a PC key the game sees: weapon_swap, spell_swap, hotkey_next,
                                          hotkey_previous (the hands mod), game_save, game_load,
-                                         cinematic_camera (the cheat's fly / land)
+                                         cinematic_camera (the cheat's fly / land), jump
    A recording is the game's input per vblank, not per picture: it replays the same whatever the frame
    rate, headless or in a window, from the same start (the same --clock, --quick-load or save, and the
    data folder's settings, quick saves, automap and hands as they were). */
@@ -105,6 +105,7 @@ static int script_lines;
 #define REPLAY_GAME_SAVE 2
 #define REPLAY_GAME_LOAD 3
 #define REPLAY_CINEMATIC 4 /* the cinematic camera's key */
+#define REPLAY_JUMP 5
 
 typedef struct {
     uint64_t vblank;
@@ -263,6 +264,7 @@ static void load_item(const ScriptLine *line, const char *word, const char *path
         item.kind = strcmp(a, "game_save") == 0          ? REPLAY_GAME_SAVE
                     : strcmp(a, "game_load") == 0        ? REPLAY_GAME_LOAD
                     : strcmp(a, "cinematic_camera") == 0 ? REPLAY_CINEMATIC
+                    : strcmp(a, "jump") == 0             ? REPLAY_JUMP
                                                          : -1;
         item.slot = b != NULL ? (int)strtol(b, NULL, 0) : 0;
         if (item.kind < 0) {
@@ -463,6 +465,8 @@ static void replay_events(void) {
             port_quick_request_load(item->slot);
         } else if (item->kind == REPLAY_CINEMATIC) {
             port_cinematic_key_toggle();
+        } else if (item->kind == REPLAY_JUMP) {
+            port_controls_jump_press();
         }
     }
 }

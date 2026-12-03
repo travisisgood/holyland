@@ -1,7 +1,7 @@
 /* The debugging tools for playthrough testing (port/debug/, docs/port/README.md "Debugging"). Each
    writes a file into the captures folder of the data folder (port_data_dir()/captures), readable by
    any build:
-   - F9: a GS frame capture (.kf4gs) of the next whole frame, for tools/gsreplay (kf4-gsreplay);
+   - F4: a GS frame capture (.kf4gs) of the next whole frame, for tools/gsreplay (kf4-gsreplay);
    - F10: the game's state as JSON (.json);
    - F12: the last 20 seconds of the sound as a WAV (.wav);
    - F8: the flash recorder's folder (port_debug_flash_record).
