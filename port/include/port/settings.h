@@ -38,6 +38,11 @@ typedef struct {
     int seamless_scroll;   /* the scrolling textures without a seam (port_options.seamless_scroll; on) */
     int flicker_filter;    /* the game's flicker filter, as on the PS2 (port_options.flicker_filter; off) */
     int interlaced_menus;  /* the menus a field at a time, for a CRT (port_options.interlaced_menus; off) */
+    int screen_shader;     /* the picture drawn like a CRT shows it: PORT_SCREEN_, port/screen_shader.h (off) */
+    int crt_mask;          /* Hyllian's CRT's phosphors: PORT_CRT_MASK_ (aperture) */
+    int crt_curvature;     /* Hyllian's CRT on a curved tube (off) */
+    int crt_scanlines;     /* Hyllian's CRT's scanline strength, percent (72, Hyllian's) */
+    int crt_brightness;    /* Hyllian's CRT's brightness boost, percent, 100 to 200 (100) */
     int widescreen;        /* the opt-in wide picture: PORT_SHAPE_ (port_options.widescreen; "off", "16:9", ...) */
     int widescreen_hud;    /* with it, the HUD's area: PORT_HUD_ (port_options.widescreen_hud; "corner", "16:9", ...) */
     int fov;               /* the 3D view's horizontal field, degrees at 4:3 (port_options.fov; 64, the game's) */
@@ -60,6 +65,7 @@ typedef struct {
                               (port_options.native_draw = PORT_ND_ACCEPTED; docs/port/NATIVE_DRAW.md) */
     int native_sky;        /* the native sky: PORT_SKY_PS2 or PORT_SKY_MODERN (port_options.native_sky) */
     int reflection_clip;   /* the water's reflection cut at the water: 1 on, 0 the PS2's (port_options.reflection_clip) */
+    int arachnophobia;     /* the spiders drawn as a picture of a puppy, and silent (port_options.arachnophobia; off) */
     int presenter;         /* how the picture reaches the window, from the next start: PORT_PRESENTER_ */
     int scene_depth;       /* the scene renderer's depth, from the next start: PORT_SCENE_DEPTH_ */
     /* Audio */

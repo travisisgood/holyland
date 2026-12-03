@@ -101,6 +101,9 @@
                          what is under the water, a zombie's feet in a pond, is not reflected) or off
                          (as the PS2 draws it: the whole scene mirrored, the feet showing above the
                          water). Not the PS2 path's draws (port_reflection_clip())
+       --arachnophobia on|off
+                         each spider drawn as a picture of a puppy, and silent: on, or
+                         off (the default: as on the PS2; game/arachnophobia.h)
        --test-dma-wait   (tests) each frame's packet chain waited for as soon as it is sent: the PS2
                          path then draws the blocks the game changes as the game drew them
        --vu1 NAME        who runs the VU1 programs (0x000, 0x280, 0x5A0, 0x700; 0x276 passes
@@ -127,6 +130,9 @@
                          smaller, on linear light; present_scale.frag)
        --present-sharpen X
                          contrast-adaptive sharpening after the scaling, 0 (off) to 1
+       --screen-shader off|scanlines|crt|crt_curved|crt_hyllian
+                         the picture drawn like a CRT shows it (the Vulkan presenter's,
+                         port/platform/present_vk_screen.cpp), whatever settings.json says
        --dump-present WxH
                          --dump-frames writes the picture as a WxH window shows it with the best
                          scaling (and --present-sharpen)
@@ -225,6 +231,7 @@
 #include <string.h>
 
 #include "port/antialias.h"
+#include "port/screen_shader.h"
 #include "port/automap.h"
 #include "port/cinematic.h"
 #include "port/data_dir.h"
@@ -334,11 +341,13 @@ static void usage(const char *program) {
             "          [--teleport [VBLANK:]MAP[:PLACE]] [--renderer scene|pc|gs]\n"
             "          [--presenter vulkan|sdl] [--native-scale auto|1-4] [--native-widescreen] [--no-native-widescreen]\n"
             "          [--antialias off|fxaa|smaa|smaa_t2x] [--flicker-filter]\n"
+            "          [--screen-shader off|scanlines|crt|crt_curved|crt_hyllian]\n"
             "          [--native-lod scale|ps2|full] [--native-aniso 1|2|4|8|16]\n"
             "          [--native-2d smooth|ps2] [--font sharp|ps2]\n"
             "          [--glyphs auto|original|playstation|xbox|keyboard] [--scene-depth high|medium|low|unsettled]\n"
             "          [--native-layer-z tolerant|ps2]\n"
             "          [--native-wave-uvs ps2|gpu|cpu|late] [--sky modern|ps2] [--reflection-clip on|off]\n"
+            "          [--arachnophobia on|off]\n"
             "          [--test-dma-wait]\n"
             "          [--vu1 hle|interp|check] [--frame-rate 30|60|120|144|240|monitor|unlocked]\n"
             "          [--draw-distance 1|1.5|2|4|max] [--draw-distance-sky ps2|push]\n",
@@ -416,6 +425,7 @@ static void parse_options(int argc, char **argv) {
     port_options.flash_seconds = 2; /* the flash recorder (F8): on */
     port_options.flash_height = 540;
     port_options.present_scaling = -1;
+    port_options.screen_shader = -1;
     port_options.present_sharpen = -1;
     port_options.antialias = PORT_AA_OFF;
     port_options.native_lod = 1; /* GSN_LOD_SCALE */
@@ -623,6 +633,12 @@ static void parse_options(int argc, char **argv) {
                 fprintf(stderr, "--present-scaling wants sharp, smooth or best, not %s\n", value);
                 exit(2);
             }
+        } else if (strcmp(option, "--screen-shader") == 0) {
+            port_options.screen_shader = port_screen_shader_from_name(value);
+            if (port_options.screen_shader < 0) {
+                fprintf(stderr, "--screen-shader wants off, scanlines, crt, crt_curved or crt_hyllian, not %s\n", value);
+                exit(2);
+            }
         } else if (strcmp(option, "--present-sharpen") == 0) {
             port_options.present_sharpen = (float)atof(value);
             if (port_options.present_sharpen < 0 || port_options.present_sharpen > 1) {
@@ -791,6 +807,13 @@ static void parse_options(int argc, char **argv) {
             }
             port_options.reflection_clip = strcmp(value, "on") == 0;
             port_options.reflection_clip_forced = 1;
+        } else if (strcmp(option, "--arachnophobia") == 0) {
+            if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0) {
+                fprintf(stderr, "--arachnophobia wants on or off, not %s\n", value);
+                exit(2);
+            }
+            port_options.arachnophobia = strcmp(value, "on") == 0;
+            port_options.arachnophobia_forced = 1;
         } else if (strcmp(option, "--native-layer-z") == 0) {
             if (strcmp(value, "ps2") == 0) {
                 port_options.native_layer_z = 0;
@@ -975,6 +998,10 @@ int port_native_sky(void) {
 
 int port_reflection_clip(void) {
     return port_options.reflection_clip;
+}
+
+int port_arachnophobia(void) {
+    return port_options.arachnophobia;
 }
 
 int port_test_dma_wait(void) {

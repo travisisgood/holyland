@@ -190,6 +190,7 @@ add_library(kf4_port STATIC
     port/platform/adaptive_sync.c
     port/platform/field_frames.c
     port/platform/video.c
+    port/platform/screen_shader.c
     port/platform/refresh_clock.c
     port/platform/mouse_lead.c
     port/platform/screen_vblank.c
@@ -503,7 +504,7 @@ if(KF4_USE_PARALLEL_GS AND EXISTS ${CMAKE_SOURCE_DIR}/third_party/parallel-gs/Gr
         target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_vulkan.cpp)
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
         target_link_libraries(imgui PUBLIC Vulkan::Headers)
-        target_sources(kf4_port PRIVATE port/platform/present_vk.cpp)
+        target_sources(kf4_port PRIVATE port/platform/present_vk.cpp port/platform/present_vk_screen.cpp)
         target_compile_definitions(kf4_port PRIVATE KF4_HAVE_VULKAN_PRESENTER)
         # The player menu (port/ui/, port/include/port/player_ui.h): RmlUi, drawn by the Vulkan presenter
         # (port/platform/present_vk_ui.cpp); its files (port/ui/res/) carried in the game as arrays
@@ -614,20 +615,16 @@ else()
     endforeach()
 endif()
 
-# mods: the functions they may hook made hookable everywhere, and the game's interface for them as one ID
+# mods: every game function made exported, so a mod can hook it by name, and the game's interface for them as one ID
 # (cmake/mod_hookable.cmake, docs/port/MODDING.md "Hooks" and "Stability")
 include(cmake/mod_hookable.cmake)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/modding/hookable.txt)
-kf4_mods_mark_hookable(${KF4_STAGE}/src/game ${CMAKE_SOURCE_DIR}/modding/hookable.txt
-    ${CMAKE_BINARY_DIR}/mod_hookable_names.c)
-kf4_mods_game_interface(${KF4_STAGE}/src/game ${CMAKE_SOURCE_DIR}/modding/hookable.txt
-    ${CMAKE_SOURCE_DIR}/cmake/rmlui.cmake KF4_GAME_INTERFACE)
+kf4_mods_unstatic(${KF4_STAGE}/src/game)
+kf4_mods_game_interface(${KF4_STAGE}/src/game ${CMAKE_SOURCE_DIR}/cmake/rmlui.cmake KF4_GAME_INTERFACE)
 file(STRINGS ${CMAKE_SOURCE_DIR}/modding/game_interface.txt KF4_GAME_INTERFACE_ACCEPTED REGEX "^[0-9a-f]+$")
 if(NOT KF4_GAME_INTERFACE STREQUAL KF4_GAME_INTERFACE_ACCEPTED)
     message(WARNING "The game's interface for mods is ${KF4_GAME_INTERFACE}, not ${KF4_GAME_INTERFACE_ACCEPTED} "
         "(modding/game_interface.txt): see the mods_game_interface test")
 endif()
-target_sources(kf4_port PRIVATE ${CMAKE_BINARY_DIR}/mod_hookable_names.c)
 set_property(SOURCE port/platform/mod_api.c APPEND PROPERTY COMPILE_DEFINITIONS
     "KF4_GAME_INTERFACE=\"${KF4_GAME_INTERFACE}\"")
 
@@ -707,20 +704,43 @@ target_sources(game_data PRIVATE game/recollection_scroll.c)
 target_sources(game_data PRIVATE game/menu_sounds.c)
 # the mods' plugins (port/include/port/mod_api.h, modding/include/holyland_mod.h): the game's side of their events
 target_sources(game_data PRIVATE game/mod_events.c)
+target_sources(game_data PRIVATE game/arachnophobia.c game/arachnophobia_picture.c game/arachnophobia_billboard.c) # Arachnophobia mode (game/arachnophobia.h)
 target_sources(kf4_port PRIVATE port/platform/hands.c port/platform/hands_rules.c)
 # the game's main is called by the host's (port/platform/main_host.c)
 set_source_files_properties(${KF4_SRC}/src/game/main.c PROPERTIES
     COMPILE_DEFINITIONS "main=kf4_game_main")
 
-# Mods can hook the game's functions (port/platform/mod_hooks.c): each starts with 16 bytes of no-ops a hook writes
-# a jump over. x86-64 with clang or gcc.
+# Mods can hook any of the game's functions (port/platform/mod_hooks.c): each starts with 16 bytes of no-ops a hook
+# writes a jump over (KF4_HOOK_FLAGS). x86-64 with clang or gcc. So that a hook catches every call, none is inlined
+# into its callers, nor (gcc) sent to a specialised or merged copy, split, or assumed to leave registers or memory
+# as the game's own does (KF4_HOOK_EVERY_CALL_FLAGS: what the noipa attribute does, for a whole file). Only what is
+# declared `inline` is still inlined: the port's helpers in headers (port/include/port/vu_float.h, the game's
+# math/vu0.h), which the game's maths needs inlined (-fno-inline made the game's thread ~70% slower), and the
+# patches' `static inline` helpers; none of them is a game function a mod finds by name (cmake/mod_hookable.cmake).
+# The game's own folders only: Holyland's game-side features (game/, in game_data and game_host) have no pad and
+# can't be hooked, but for the pad's probe (game/mod_events.c). The float results are the same (no contraction:
+# KF4_GAME_FLAGS), and the pictures and state byte for byte (tools/build_compare.py).
 set(KF4_HOOK_FLAGS)
+set(KF4_HOOK_EVERY_CALL_FLAGS)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     set(KF4_HOOK_FLAGS -fpatchable-function-entry=16)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        set(KF4_HOOK_EVERY_CALL_FLAGS -fno-inline-functions -fno-inline-small-functions -fno-inline-functions-called-once
+            -fno-partial-inlining -fno-ipa-cp -fno-ipa-cp-clone -fno-ipa-sra
+            -fno-ipa-icf -fno-ipa-ra -fno-ipa-pure-const -fno-ipa-modref -fno-ipa-reference -fno-ipa-vrp
+            -fno-ipa-bit-cp -fno-ipa-stack-alignment)
+    else()
+        set(KF4_HOOK_EVERY_CALL_FLAGS -finline-hint-functions) # (clang's -fno-inline-functions inlines none at all)
+    endif()
 endif()
+foreach(target ${KF4_GAME_TARGETS})
+    if(NOT target STREQUAL "game_data")
+        target_compile_options(${target} PRIVATE ${KF4_HOOK_FLAGS} ${KF4_HOOK_EVERY_CALL_FLAGS})
+    endif()
+endforeach()
+set_source_files_properties(game/mod_events.c PROPERTIES COMPILE_OPTIONS "${KF4_HOOK_FLAGS}")
 # Every game file calls the PS2's math library, not the host's (port/include/port/libm_ps2.h)
 foreach(target ${KF4_GAME_TARGETS} game_host)
-    target_compile_options(${target} PRIVATE ${KF4_HOOK_FLAGS})
     target_include_directories(${target} PRIVATE ${KF4_SRC}/src/game port/include modding/include)
     target_compile_options(${target} PRIVATE ${KF4_GAME_FLAGS} ${KF4_EE_FLOAT_FLAGS} ${KF4_GAME_ERRORS}
         -include ${CMAKE_SOURCE_DIR}/port/include/port/libm_ps2.h)
@@ -887,6 +907,16 @@ if(KF4_TESTS)
     add_test(NAME file_replace COMMAND file_replace_test ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 
+# The screen shaders' grid and names (port/platform/screen_shader.c, port/include/port/screen_shader.h)
+add_executable(screen_shader_test tests/screen_shader_test.c port/platform/screen_shader.c)
+target_include_directories(screen_shader_test PRIVATE port/include)
+if(NOT WIN32)
+    target_compile_options(screen_shader_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME screen_shader COMMAND screen_shader_test)
+endif()
+
 # (port/platform/update_notice.c, data_dir.c; docs/port/LAUNCHER.md)
 add_executable(update_notice_test tests/update_notice_test.c port/platform/update_notice.c port/platform/data_dir.c
     third_party/cjson/cJSON.c)
@@ -942,7 +972,8 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME mods COMMAND mods_test ${CMAKE_CURRENT_BINARY_DIR}/mods_test_tmp)
-    # mods' hooks: listed functions only, chained, shares (port/platform/mod_hooks.c); x86-64 Linux (the code writes)
+    # mods' hooks: the game's functions only (padded), chained, shares (port/platform/mod_hooks.c); x86-64 Linux
+    # (the code writes)
     if(KF4_HOOK_FLAGS AND NOT WIN32)
         add_test(NAME mod_hooks COMMAND mod_hooks_test)
     endif()
@@ -1033,6 +1064,18 @@ if(NOT WIN32)
 endif()
 if(KF4_TESTS)
     add_test(NAME sidestep_room COMMAND sidestep_room_test)
+endif()
+
+# Arachnophobia's picture: put into a spider's texture table, and its rectangle on the screen
+# (game/arachnophobia_picture.c, game/arachnophobia_billboard.c)
+add_executable(arachnophobia_picture_test tests/arachnophobia_picture_test.c game/arachnophobia_picture.c
+               game/arachnophobia_billboard.c)
+if(NOT WIN32)
+    target_compile_options(arachnophobia_picture_test PRIVATE -Wall -Wextra -Wshadow)
+    target_link_libraries(arachnophobia_picture_test PRIVATE m)
+endif()
+if(KF4_TESTS)
+    add_test(NAME arachnophobia_picture COMMAND arachnophobia_picture_test)
 endif()
 
 # The menus' pointer: hit-testing lines, stepping the cursor, clicks (game/menu_pointer.c)
@@ -1136,6 +1179,17 @@ if(NOT MSVC)
 endif()
 if(KF4_TESTS)
     add_test(NAME pcr_budget COMMAND pcr_budget_test)
+endif()
+
+# The scene renderer's pictures between by pull: which moment is drawn (port/gs/pc/pcr_pull.h)
+add_executable(pcr_pull_test tests/pcr_pull_test.cpp)
+target_include_directories(pcr_pull_test PRIVATE port/gs/pc)
+set_target_properties(pcr_pull_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+if(NOT MSVC)
+    target_compile_options(pcr_pull_test PRIVATE -Wall -Wextra -Wshadow)
+endif()
+if(KF4_TESTS)
+    add_test(NAME pcr_pull COMMAND pcr_pull_test)
 endif()
 
 # The synchronization2 layer's choices: the loader's variable, its value, which GPUs need the layer (port/gs/pc/pcr_sync2.h)
