@@ -426,7 +426,7 @@ index dc651861ba57f7abc0495d8b37d5b371669b79cc..7335eac362587a7748fd7ddda979019e
 +
  #endif
 diff --git a/src/game/ui/menu_draw.c b/src/game/ui/menu_draw.c
-index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9b6203a22 100644
+index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..5e30080169c25ec50ba1fa15c22323660a038ede 100644
 --- a/src/game/ui/menu_draw.c
 +++ b/src/game/ui/menu_draw.c
 @@ -2,9 +2,13 @@
@@ -743,7 +743,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      u32 *packet;
  
      if (rect != NULL) {
-@@ -617,11 +740,65 @@ void MenuDraw_Sprite(KindObject *object) {
+@@ -617,17 +740,164 @@ void MenuDraw_Sprite(KindObject *object) {
          packet[25] = rect->first.depth;
          while (*D2_CHCR & D_CHCR_STR);
          *D2_QWC = 7;
@@ -810,7 +810,124 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  /* Returns where word `index` starts in the glyph codes MenuDraw_Word draws from (its low byte: callers only
     subtract two starts to measure a word). */
  s8 MenuDraw_GetWordStart(s32 index) {
-@@ -661,34 +838,41 @@ void MenuDraw_Word(KindObject *object) {
+     return ((s8 *)menu_word_starts)[index * 2]; // match: only the low byte of the 16-bit start is read
+ }
+ 
++/* PC: the menus' words that speak of the PS2's memory card, as the PC's saves have them (files in the save folder,
++   game/saves.c). The saves' messages only show when something goes wrong (a save is done at once): no save folder,
++   no room on the disk, a save not written. NULL for a word left as it is; "" for one not drawn. The formatting
++   messages are left: the save folder is never unformatted. */
++static const struct {
++    s16 index;
++    const char *text;
++} pc_words[] = {
++    {163, "Do not close"},              /* Do not remove        (saving) */
++    {164, "the game."},                 /* Memory Card(PS2) */
++    {166, "Do not close"},              /* Do not remove        (loading) */
++    {167, "the game."},                 /* Memory Card(PS2) */
++    {170, "The save folder could not"}, /* No Memory Card(PS2) inserted */
++    {171, "be opened."},                /* in Memory Card Slot 1. */
++    {172, "The save folder could not"}, /* No Memory Card(PS2) inserted */
++    {173, "be opened."},                /* in Memory Card Slot 2. */
++    {183, "The save folder"},           /* Memory Card(PS2) */
++    {184, "could not be read."},        /* has been removed. */
++    {185, "The save could not"},        /* Memory Card(PS2) was */
++    {186, "be written."},               /* removed during save. */
++    {190, "The save folder"},           /* This Memory Card(PS2) */
++    {191, "is not ready."},             /* is not formatted. */
++    {194, "Do not close"},              /* Do not remove        (formatting) */
++    {195, "the game."},                 /* Memory Card(PS2). */
++    {205, "The save folder could not"}, /* No Memory Card(PS2) inserted */
++    {206, "be opened."},                /* in Memory Card Slot. */
++    {208, ""},                          /* Min.150KB space is required */
++    {209, ""},                          /* to save King's Field data. */
++    {212, "the disk to save"},          /* Memory Card(PS2) in */
++    {213, "the game."},                 /* Memory Card Slot 1. */
++    {215, "Free up disk space"},        /* Min.150KB space is required */
++    {216, "and try again."},            /* to save King's Field data. */
++    {218, "the disk to save"},          /* Memory Card(PS2) in */
++    {219, "the game."},                 /* Memory Card Slot 2. */
++    {221, "Free up disk space"},
++    {222, "and try again."},
++    {223, "Not enough space on"},       /* Not enogh space on either */
++    {224, "the disk to save"},          /* Memory Card(PS2) in */
++    {225, "the game."},                 /* Memory Card Slot 1 or Slot 2. */
++    {227, "Free up disk space"},
++    {228, "and try again."},
++    {238, "the disk."},                 /* Memory Card(PS2). */
++    {240, "Free up disk space"},        /* Min.90KB space is */
++    {241, "to save a new file."},       /* required to save a new file. */
++};
++
++/* PC: an ASCII character as the menus' words have it (the menus' set of the font: the digits, ( ) , . : < > * - +,
++   a to z, A to Z; the space, the apostrophe and ? ! where the words have them) */
++static u16 Menu_WordCode(char c) {
++    static const char symbols[] = "0123456789(),.:<>*-+";
++    s32 i;
++
++    if (c >= 'a' && c <= 'z') {
++        return 0x14 + (c - 'a');
++    }
++    if (c >= 'A' && c <= 'Z') {
++        return 0x2E + (c - 'A');
++    }
++    for (i = 0; symbols[i] != '\0'; i++) {
++        if (symbols[i] == c) {
++            return i;
++        }
++    }
++    switch (c) {
++    case '\'':
++        return 0x499;
++    case '?':
++        return 0xED;
++    case '!':
++        return 0xEC;
++    }
++    return 0x48; /* (the space, and anything else) */
++}
++
++/* PC: word `index`'s PC text as the menus' codes in `codes` (room for 48); its length, or -1 when the word is the
++   game's own */
++static s32 Menu_PcWord(s32 index, u16 *codes) {
++    u32 i;
++    s32 n;
++
++    for (i = 0; i < sizeof(pc_words) / sizeof(pc_words[0]); i++) {
++        if (pc_words[i].index == index) {
++            const char *text = pc_words[i].text;
++
++            for (n = 0; text[n] != '\0' && n < 48; n++) {
++                codes[n] = Menu_WordCode(text[n]);
++            }
++            return n;
++        }
++    }
++    return -1;
++}
++
+ /* Draws a sprite of kind 1, a word: the glyph codes menu_word_glyphs holds from menu_word_starts[unk32] up to the next
+    entry (less one), one textured quad per glyph, spread evenly between the sprite's two corners, in the
+    sprite's colour; then sends the packet to the GS over DMA channel 2. */
+@@ -646,10 +916,17 @@ void MenuDraw_Word(KindObject *object) {
+     s32 code;
+     s32 column;
+     s32 row;
++    u16 pc_codes[48]; /* PC: the word's PC text (Menu_PcWord) */
++    s32 pc_count;
++    const u16 *glyphs;
+ 
+     if (sprite == NULL) {
+         return;
+     }
++    pc_count = Menu_PcWord(sprite->word_index, pc_codes);
++    if (pc_count == 0) {
++        return; /* PC: a word not drawn */
++    }
+     packet = MenuDraw_NextPacket();
+     count = menu_word_starts[sprite->word_index + 1] - menu_word_starts[sprite->word_index] - 1; // match: before `start`; 0 traps in the divisions below
+     start = menu_word_starts[sprite->word_index];
+@@ -661,34 +938,47 @@ void MenuDraw_Word(KindObject *object) {
      second.f.mid24 = sprite->xyz0.Z; // match: the first corner's depth, not the second's
      step.f.lo16 = ((s32)second.f.lo16 - (s32)first.f.lo16) / count;
      step.f.mid16 = ((s32)second.f.mid16 - (s32)first.f.mid16) / count; // match: worked out, never used
@@ -821,13 +938,20 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
 +        first.f.lo16 += ((s32)step.f.lo16 - 0xA0) / 2;
 +        step.f.lo16 = 0xA0;
 +    }
++    /* PC: a word's PC text from the same left edge, at the game's word's spacing */
++    glyphs = menu_word_glyphs + start;
++    if (pc_count > 0) {
++        glyphs = pc_codes;
++        count = pc_count;
++    }
      cursor = packet;
      *cursor++ = count | 0x8000;
      *cursor++ = 0xC4000000;
      *cursor++ = 0x25252106;
      *cursor++ = 0xFFFFF525;
-     for (index = 0; index < count && (code = menu_word_glyphs[start + index]) != 0xFFFF; index++) {
+-    for (index = 0; index < count && (code = menu_word_glyphs[start + index]) != 0xFFFF; index++) {
 -        *((u64 *)cursor)++ = *menu_font_page_tex0[code / 625];
++    for (index = 0; index < count && (code = glyphs[index]) != 0xFFFF; index++) {
 +        *(u64 *)cursor = *menu_font_page_tex0[code / 625]; cursor += 2;
          code %= 625;
          column = code % 25;
@@ -862,7 +986,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = ((index + 1) * (s32)step.f.lo16 + (s32)first.f.lo16) | ((s32)first.f.mid16 << 16);
          *cursor++ = ((GsPackedWord *)&sprite->xyz0)->f.mid24;
          *cursor++ = 0;
-@@ -697,7 +881,7 @@ void MenuDraw_Word(KindObject *object) {
+@@ -697,7 +987,7 @@ void MenuDraw_Word(KindObject *object) {
      while (*D2_CHCR & D_CHCR_STR) {
      }
      *D2_QWC = count * 6 + 1;
@@ -871,7 +995,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
  }
  
-@@ -734,7 +918,7 @@ void MenuDraw_Bar(MenuCursorBar *bar) {
+@@ -734,7 +1024,7 @@ void MenuDraw_Bar(MenuCursorBar *bar) {
          packet[15] = rect->first.depth;
          while (*D2_CHCR & D_CHCR_STR);
          *D2_QWC = 4;
@@ -880,7 +1004,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *D2_CHCR = D_CHCR_STR;
      }
  }
-@@ -952,7 +1136,7 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
+@@ -952,7 +1242,7 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
      s32 right;
  
      if (sprite == NULL) {
@@ -889,7 +1013,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      }
      if (sprite->kind == 2) {
          value = MenuDraw_GetNumber(sprite->number_id);
-@@ -960,7 +1144,7 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
+@@ -960,7 +1250,7 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
          value = sprite->number_id;
      }
      if (value < 0) {
@@ -898,7 +1022,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      }
      if (value <= 999999999) {
          if (sprite->digit_count != 0) {
-@@ -1022,28 +1206,28 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
+@@ -1022,28 +1312,28 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
          code = glyphs[index];
          column = code % 25;
          row = code / 25;
@@ -937,7 +1061,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (base + right) | ((s32)first.f.mid16 << 16);
          *cursor++ = ((GsPackedWord *)&sprite->xyz0)->f.mid24;
          *cursor++ = 0;
-@@ -1052,8 +1236,9 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
+@@ -1052,8 +1342,9 @@ int MenuDraw_Number(KindObject *object) { // match: returns int, though no path
      while (*D2_CHCR & D_CHCR_STR) {
      }
      *D2_QWC = count * 6 + 1;
@@ -948,7 +1072,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  }
  
  /* Draws a line of text at a screen position (origin: x, y, z and the line height in 16ths): one textured
-@@ -1095,14 +1280,14 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
+@@ -1095,14 +1386,14 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
              code += 0x47E;
              column = code % 50;
              row = code / 50;
@@ -965,7 +1089,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              code %= 625;
              top.f.lo16 = bottom.f.lo16;
              bottom.f.lo16 += 0x140;
-@@ -1113,21 +1298,21 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
+@@ -1113,21 +1404,21 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
          *cursor++ = 0x54;
          *cursor++ = 0;
          *cursor++ = 0x80808080;
@@ -996,7 +1120,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom.f.lo16 | ((s32)top.f.mid16 << 16);
          *cursor++ = top.f.mid24;
          *cursor++ = 0;
-@@ -1139,7 +1324,7 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
+@@ -1139,7 +1430,7 @@ static void MenuDraw_TextAt(u16 *text, GsPackedWord origin) {
      while (*D2_CHCR & D_CHCR_STR) {
      }
      *D2_QWC = count * 6 + 1;
@@ -1005,7 +1129,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
  }
  
-@@ -1185,14 +1370,14 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
+@@ -1185,14 +1476,14 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
              code += 0x47E;
              column = code % 50;
              row = code / 50;
@@ -1022,7 +1146,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              code %= 625;
              top.f.lo16 = bottom.f.lo16;
              bottom.f.lo16 += 0x140;
-@@ -1203,21 +1388,21 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
+@@ -1203,21 +1494,21 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
          *cursor++ = 0x54;
          *cursor++ = 0;
          *cursor++ = 0x80808080;
@@ -1053,7 +1177,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom.f.lo16 | ((s32)top.f.mid16 << 16);
          *cursor++ = top.f.mid24;
          *cursor++ = 0;
-@@ -1229,7 +1414,7 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
+@@ -1229,7 +1520,7 @@ static void MenuDraw_TextRightAligned(u16 *text, GsPackedWord origin) {
      while (*D2_CHCR & D_CHCR_STR) {
      }
      *D2_QWC = count * 6 + 1;
@@ -1062,7 +1186,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
  }
  
-@@ -1371,13 +1556,13 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
+@@ -1371,13 +1662,13 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
              glyph_column = glyph % 50;
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
@@ -1078,7 +1202,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1389,13 +1574,13 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
+@@ -1389,13 +1680,13 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1097,7 +1221,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1405,12 +1590,20 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
+@@ -1405,12 +1696,20 @@ s32 MenuText_DrawWrapped(u16 *text, s32 limit) {
      text_pen.pos_y = bottom_right.pos_y;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -1120,7 +1244,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  static s32 wrapped_long_buffer = 0;         /* 0x446D78 which of the two large buffers MenuText_DrawWrappedLong uses next */
  
  /* Draws a string of glyphs at the pen position text_pen, wrapping at `limit` glyphs a line and at the line
-@@ -1434,7 +1627,9 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1434,7 +1733,9 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
      s32 glyph_row;
      s32 glyph_column;
      s32 color_index;
@@ -1130,7 +1254,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      packet = long_text_packets[wrapped_long_buffer];
      wrapped_long_buffer = wrapped_long_buffer == 0;
      color[0] = text_ink.red;
-@@ -1471,8 +1666,10 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1471,8 +1772,10 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
              if (column != 0 || text[i] != 0x8000) {
                  /* line feed; the glyph is drawn on the next pass */
                  top_left.pos_x = bottom_right.pos_x = text_pen.pos_x;
@@ -1143,7 +1267,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
                  i--;
              }
              count--;
-@@ -1482,13 +1679,19 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1482,13 +1785,19 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
          if ((text[i] & 0x8000) && column != 0) {
              /* a line break in the text */
              top_left.pos_x = bottom_right.pos_x = text_pen.pos_x;
@@ -1165,7 +1289,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          if (text[i] & 0x800) {
              /* a half-width glyph */
              glyph = text[i]; // match: three statements on the one variable, not one expression
-@@ -1498,12 +1701,12 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1498,12 +1807,12 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
              bottom_right.pos_x += (s32)text_glyph_size.pos_x >> 1;
@@ -1180,7 +1304,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1515,13 +1718,13 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1515,13 +1824,13 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1199,7 +1323,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1529,11 +1732,12 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
+@@ -1529,11 +1838,12 @@ s32 MenuText_DrawWrappedLong(u16 *text, s32 limit) {
      }
      packet[0] = count | 0x8000;
      text_pen.pos_y = bottom_right.pos_y;
@@ -1214,7 +1338,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
      return count;
  }
-@@ -1599,14 +1803,14 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
+@@ -1599,14 +1909,14 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
              glyph_column = glyph % 50;
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
@@ -1231,7 +1355,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1616,13 +1820,13 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
+@@ -1616,13 +1926,13 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1250,7 +1374,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1632,8 +1836,8 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
+@@ -1632,8 +1942,8 @@ s32 MenuText_DrawLine(u16 *text, s32 limit) {
      text_pen.pos_y = bottom_right.pos_y;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -1261,7 +1385,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
      return count;
  }
-@@ -1717,14 +1921,14 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
+@@ -1717,14 +2027,14 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
              glyph_column = glyph % 50;
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
@@ -1278,7 +1402,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1734,13 +1938,13 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
+@@ -1734,13 +2044,13 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1297,7 +1421,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1750,8 +1954,8 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
+@@ -1750,8 +2060,8 @@ s32 MenuText_DrawLineShortened(u16 *text, s32 limit) {
      text_pen.pos_y = bottom_right.pos_y;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -1308,7 +1432,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
      return count;
  }
-@@ -1826,14 +2030,14 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
+@@ -1826,14 +2136,14 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
              glyph_column = glyph % 50;
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
@@ -1325,7 +1449,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1843,13 +2047,13 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
+@@ -1843,13 +2153,13 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1344,7 +1468,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1859,8 +2063,8 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
+@@ -1859,8 +2169,8 @@ s32 MenuText_DrawLineCentered(u16 *text, s32 limit) {
      text_pen.pos_y = bottom_right.pos_y;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -1355,7 +1479,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
      return count;
  }
-@@ -1947,14 +2151,14 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
+@@ -1947,14 +2257,14 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
              glyph_column = glyph % 50;
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
@@ -1372,7 +1496,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -1964,13 +2168,13 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
+@@ -1964,13 +2274,13 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1391,7 +1515,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -1980,8 +2184,8 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
+@@ -1980,8 +2290,8 @@ static s32 MenuText_DrawWordWrapped(u16 *text, s32 limit) {
      text_pen.pos_y = bottom_right.pos_y;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -1402,7 +1526,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_CHCR = D_CHCR_STR;
      return count;
  }
-@@ -2011,7 +2215,9 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2011,7 +2321,9 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
      s32 glyph_row;
      s32 glyph_column;
      s32 color_index;
@@ -1412,7 +1536,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      packet = long_text_packets[word_wrapped_long_buffer];
      word_wrapped_long_buffer = word_wrapped_long_buffer == 0;
      color[0] = text_ink.red;
-@@ -2056,8 +2262,10 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2056,8 +2368,10 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
              if (column != 0 || (text[i] != 0x800 && text[i] != 0x8000)) {
                  /* line feed; the glyph is drawn on the next pass */
                  top_left.pos_x = bottom_right.pos_x = text_pen.pos_x;
@@ -1425,7 +1549,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
                  if (text[i] != 0x48) {
                      i--;
                  }
-@@ -2067,6 +2275,10 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2067,6 +2381,10 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
              continue;
          }
          column = next_column;
@@ -1436,7 +1560,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          if (text[i] & 0x800) {
              /* a half-width glyph */
              glyph = text[i]; // match: three statements on the one variable, not one expression
-@@ -2076,7 +2288,7 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2076,7 +2394,7 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
              bottom_right.pos_x += (s32)text_glyph_size.pos_x >> 1;
@@ -1445,7 +1569,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              scale[0] = 0.01953125f;
              scale[1] = 0.0390625f;
          } else if (text[i] == 0x8000) {
-@@ -2087,12 +2299,12 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2087,12 +2405,12 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
              glyph_row = glyph / 50;
              top_left.pos_x = bottom_right.pos_x;
              bottom_right.pos_x += (s32)text_glyph_size.pos_x >> 1;
@@ -1460,7 +1584,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              glyph %= 625;
              glyph_column = glyph % 25;
              glyph_row = glyph / 25;
-@@ -2104,13 +2316,13 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2104,13 +2422,13 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
          *cursor++ = 0x56;
          *cursor++ = 0;
          *cursor++ = color[0] | (color[1] << 8) | (color[2] << 16) | (color[3] << 24);
@@ -1479,7 +1603,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *cursor++ = (s32)bottom_right.pos_x | ((s32)bottom_right.pos_y << 16);
          *cursor++ = top_left.depth;
          *cursor++ = 0;
-@@ -2118,11 +2330,12 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
+@@ -2118,11 +2436,12 @@ s32 MenuText_DrawWordWrappedLong(u16 *text, s32 limit) {
      }
      packet[0] = count | 0x8000;
      text_pen.pos_y = bottom_right.pos_y;
@@ -1494,7 +1618,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      *D2_TADR = 0;
      *D2_CHCR = D_CHCR_STR | D_CHCR_DIR_FROM_MEMORY | D_CHCR_MOD_CHAIN;
      return count;
-@@ -2135,14 +2348,14 @@ void PoolPartFile_Relocate(PoolPartFile *file) {
+@@ -2135,14 +2454,14 @@ void PoolPartFile_Relocate(PoolPartFile *file) {
  
      part = file->parts;
      for (i = 0; i < file->part_count; i++) {
@@ -1515,7 +1639,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          }
          part++;
      }
-@@ -2159,24 +2372,24 @@ s32 PoolNodeFile_Relocate(RelocFile *file) {
+@@ -2159,24 +2478,24 @@ s32 PoolNodeFile_Relocate(RelocFile *file) {
  
      for (i = 0; i < file->entry_count; i++) {
          entry = cursor;
@@ -1553,7 +1677,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              }
          }
          cursor = entry + 1;
-@@ -2188,13 +2401,13 @@ s32 PoolNodeFile_Relocate(RelocFile *file) {
+@@ -2188,13 +2507,13 @@ s32 PoolNodeFile_Relocate(RelocFile *file) {
     points, then sends each strip to the GS as it stands, its registers first, with the colour on every
     point, and, when the strip has a second texture (unk10), the same strip again with that texture and the
     points' normals as texture coordinates. Last a packet that sets ALPHA_1. */
@@ -1570,7 +1694,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  
      scratch->unkA0[0] = 128.0f;
      scratch->unkA0[1] = 128.0f;
-@@ -2203,7 +2416,7 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2203,7 +2522,7 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
      scratch->work = part_work_buffer;
      scratch->screen_points = part_work_buffer + 0x500;
      scratch->normals = part_work_buffer + 0xA00;
@@ -1579,7 +1703,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->point_count = part->point_count;
      scratch->strip_count = part->strip_count;
      scratch->normal_count = part->normal_count;
-@@ -2213,69 +2426,23 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2213,69 +2532,23 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
      sceVu0RotMatrixZ(scratch->world, scratch->world, part->rotation[2]);
      sceVu0RotMatrixY(scratch->world, scratch->world, part->rotation[1]);
      sceVu0TransMatrix(scratch->world, scratch->world, part->position);
@@ -1659,7 +1783,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          scratch->normal_index++;
      }
      FlushCache(0);
-@@ -2284,7 +2451,7 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2284,7 +2557,7 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
      scratch->reg_tag[1] = 0x10004000;
      scratch->reg_tag[2] = 0xE;
      scratch->prim_tag[3] = 0;
@@ -1668,7 +1792,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->reg_tag[3] = 0;
      scratch->tex0 = scratch->strip_at->tex0; // match: every strip is sent with the first strip's TEX0
      for (scratch->strip = 0; scratch->strip < scratch->strip_count; scratch->strip++) {
-@@ -2307,10 +2474,10 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2307,10 +2580,10 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
          scratch->registers[6] = 0;
          scratch->registers[7] = 9;
          scratch->cursor += 0x10;
@@ -1683,7 +1807,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *scratch->cursor++ = scratch->strip_at->alpha_2;
          *scratch->cursor++ = 0;
          *scratch->cursor++ = 0x43;
-@@ -2330,16 +2497,14 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2330,16 +2603,14 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
              ((f32 *)scratch->cursor)[0] = scratch->strip_point->tex_s;
              ((f32 *)scratch->cursor)[1] = scratch->strip_point->tex_t;
              ((f32 *)scratch->cursor)[2] = 1.0f;
@@ -1702,7 +1826,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              scratch->cursor = out + 8;
              scratch->strip_point++;
          }
-@@ -2361,11 +2526,11 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2361,11 +2632,11 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
              scratch->registers[6] = 0;
              scratch->registers[7] = 9;
              scratch->cursor += 0x10;
@@ -1719,7 +1843,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              *scratch->cursor++ = 0x43;
              *scratch->cursor++ = 0;
              *scratch->cursor++ = 0x50000;
-@@ -2382,20 +2547,15 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2382,20 +2653,15 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
              *scratch->cursor++ = scratch->prim_tag[2];
              *scratch->cursor++ = scratch->prim_tag[3];
              for (scratch->point = 0; scratch->point < scratch->strip_at->point_count; scratch->point++) {
@@ -1744,7 +1868,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          if (scratch->packet_size < 3) { // match: never true, the packet is 9 quadwords before its points
              return;
          }
-@@ -2407,20 +2567,20 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
+@@ -2407,20 +2673,20 @@ void PoolPart_DrawTinted(PoolPart *part, s32 parent, RenderSlotArg color) {
      *scratch->cursor++ = 0x10004000;
      *scratch->cursor++ = 0xE;
      *scratch->cursor++ = 0;
@@ -1770,7 +1894,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  
      scratch->unkA0[0] = 128.0f;
      scratch->unkA0[1] = 128.0f;
-@@ -2429,7 +2589,7 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2429,7 +2695,7 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
      scratch->work = part_work_buffer;
      scratch->screen_points = part_work_buffer + 0x500;
      scratch->normals = part_work_buffer + 0xA00;
@@ -1779,7 +1903,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->point_count = part->point_count;
      scratch->strip_count = part->strip_count;
      scratch->normal_count = part->normal_count;
-@@ -2439,70 +2599,24 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2439,70 +2705,24 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
      sceVu0RotMatrixZ(scratch->world, scratch->world, part->rotation[2]);
      sceVu0RotMatrixY(scratch->world, scratch->world, part->rotation[1]);
      sceVu0TransMatrix(scratch->world, scratch->world, part->position);
@@ -1860,7 +1984,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          scratch->normal_index++;
      }
      FlushCache(0);
-@@ -2511,7 +2625,7 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2511,7 +2731,7 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
      scratch->reg_tag[1] = 0x10004000;
      scratch->reg_tag[2] = 0xE;
      scratch->prim_tag[3] = 0;
@@ -1869,7 +1993,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->reg_tag[3] = 0;
      scratch->tex0 = scratch->strip_at->tex0; // match: the first strip's TEX0 serves every strip
      for (scratch->strip = 0; scratch->strip < scratch->strip_count; scratch->strip++) {
-@@ -2534,10 +2648,10 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2534,10 +2754,10 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
          scratch->registers[6] = 0;
          scratch->registers[7] = 9;
          scratch->cursor += 0x10;
@@ -1884,7 +2008,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *scratch->cursor++ = scratch->strip_at->alpha_2;
          *scratch->cursor++ = 0;
          *scratch->cursor++ = 0x43;
-@@ -2557,18 +2671,13 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2557,18 +2777,13 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
              ((f32 *)scratch->cursor)[0] = scratch->strip_point->tex_s;
              ((f32 *)scratch->cursor)[1] = scratch->strip_point->tex_t;
              ((f32 *)scratch->cursor)[2] = 1.0f;
@@ -1906,7 +2030,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          if (scratch->packet_size < 3) { // match: never true, the packet is 9 quadwords before its points
              return;
          }
-@@ -2580,10 +2689,10 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
+@@ -2580,10 +2795,10 @@ void PoolPart_Draw(PoolPart *part, s32 parent) {
      *scratch->cursor++ = 0x10004000;
      *scratch->cursor++ = 0xE;
      *scratch->cursor++ = 0;
@@ -1919,7 +2043,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      send_packet(scratch->packet, scratch->packet_size);
  }
  
-@@ -2591,7 +2700,7 @@ static u8 tinted_model_page = 0;            /* 0x446D80 which place in GS memory
+@@ -2591,7 +2806,7 @@ static u8 tinted_model_page = 0;            /* 0x446D80 which place in GS memory
  static u8 model_page = 0;                   /* 0x446D81 the same for MenuModel_Draw */
  
  /* Uploads a loaded model's texture and draws its parts with PoolPart_DrawTinted. */
@@ -1928,7 +2052,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      u64 texture_pages[1] = { 0x2840 }; // match: one entry, though indexed like clut_pages (tinted_model_page is always 0)
      u64 clut_pages[2] = { 0x3D68, 0x3D6C };
      KeyItemModelFile *file;
-@@ -2610,7 +2719,7 @@ void MenuModel_DrawTinted(ChunkUpload *upload, s32 draw_param, RenderSlotArg slo
+@@ -2610,7 +2825,7 @@ void MenuModel_DrawTinted(ChunkUpload *upload, s32 draw_param, RenderSlotArg slo
          FlushCache(0);
          part = part_file->parts;
          for (i = 0; i < part_file->part_count; i++) {
@@ -1937,7 +2061,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              PoolPart_DrawTinted(part, draw_param, slot_arg);
              part++;
          }
-@@ -2618,7 +2727,7 @@ void MenuModel_DrawTinted(ChunkUpload *upload, s32 draw_param, RenderSlotArg slo
+@@ -2618,7 +2833,7 @@ void MenuModel_DrawTinted(ChunkUpload *upload, s32 draw_param, RenderSlotArg slo
  }
  
  /* Uploads a loaded model's texture and draws its parts with PoolPart_Draw. */
@@ -1946,7 +2070,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      u64 texture_pages[1] = { 0x2840 }; // match: one entry, though indexed like clut_pages (model_page is always 0)
      u64 clut_pages[2] = { 0x3D68, 0x3D6C };
      KeyItemModelFile *file;
-@@ -2637,7 +2746,7 @@ void MenuModel_Draw(ChunkUpload *upload, s32 draw_param) {
+@@ -2637,7 +2852,7 @@ void MenuModel_Draw(ChunkUpload *upload, s32 draw_param) {
          FlushCache(0);
          part = part_file->parts;
          for (i = 0; i < part_file->part_count; i++) {
@@ -1955,7 +2079,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              PoolPart_Draw(part, draw_param);
              part++;
          }
-@@ -2653,8 +2762,8 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2653,8 +2868,8 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
      sceVu0FVECTOR unused_vector = { 0.0f, 128.0f, 0.0f, 128.0f };
      PoolPart *part;
      PoolPartRecord *record;
@@ -1966,7 +2090,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  
      part = POOL(slot)->part;
      if (part == NULL) {
-@@ -2667,7 +2776,7 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2667,7 +2882,7 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
      scratch->unkA0[1] = 128.0f;
      scratch->unkA0[2] = 128.0f;
      scratch->unkA0[3] = 128.0f;
@@ -1975,7 +2099,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->point_count = part->point_count;
      scratch->strip_count = part->strip_count;
      scratch->normal_count = part->normal_count;
-@@ -2680,133 +2789,41 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2680,133 +2895,41 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
          scratch->parent_normal_count = record->parent_normal_count;
          sceVu0MulMatrix(scratch->screen, menu_view_screen_matrix, POOL(slot)->parent);
          sceVu0MulMatrix(scratch->light, POOL(slot)->parent, menu_model_light_directions);
@@ -2126,7 +2250,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      scratch->reg_tag[0] = 0x8008;
      scratch->reg_tag[1] = 0x10004000;
      scratch->reg_tag[2] = 0xE;
-@@ -2833,10 +2850,10 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2833,10 +2956,10 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
          scratch->registers[6] = 0;
          scratch->registers[7] = 9;
          scratch->cursor += 0x10;
@@ -2141,7 +2265,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          *scratch->cursor++ = scratch->strip_at->alpha_2;
          *scratch->cursor++ = 0;
          *scratch->cursor++ = 0x42;
-@@ -2856,13 +2873,8 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2856,13 +2979,8 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
              ((f32 *)scratch->cursor)[0] = scratch->strip_point->tex_s;
              ((f32 *)scratch->cursor)[1] = scratch->strip_point->tex_t;
              ((f32 *)scratch->cursor)[2] = 1.0f;
@@ -2157,7 +2281,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              scratch->cursor += 12;
              scratch->strip_point++;
          }
-@@ -2884,11 +2896,11 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2884,11 +3002,11 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
              scratch->registers[6] = 0;
              scratch->registers[7] = 9;
              scratch->cursor += 0x10;
@@ -2174,7 +2298,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              *scratch->cursor++ = 0x42;
              *scratch->cursor++ = 0;
              *scratch->cursor++ = 0x50000;
-@@ -2905,20 +2917,15 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2905,20 +3023,15 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
              *scratch->cursor++ = scratch->prim_tag[2];
              *scratch->cursor++ = scratch->prim_tag[3];
              for (scratch->point = 0; scratch->point < scratch->strip_at->point_count; scratch->point++) {
@@ -2199,7 +2323,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          if (scratch->packet_size < 3) { // match: never true, the packet is 9 quadwords before its points
              return;
          }
-@@ -2930,19 +2937,19 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
+@@ -2930,19 +3043,19 @@ void PoolSlot_Draw(RenderSlot *slot, RenderSlotArg unused) {
      *scratch->cursor++ = 0x10004000;
      *scratch->cursor++ = 0xE;
      *scratch->cursor++ = 0;
@@ -2224,7 +2348,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      end = slot + 21 * sizeof(RenderSlot);
      do {
          PoolSlot_Draw((RenderSlot *)slot, slot_arg);
-@@ -3074,8 +3081,9 @@ void PoolSlot_LoadGroup(PoolPartSource *source, u32 group) {
+@@ -3074,8 +3187,9 @@ void PoolSlot_LoadGroup(PoolPartSource *source, u32 group) {
              remaining = group_sizes[group] - i;
              pool_slots[slots[i]].part = part;
              // match: tex0 and unk18 go across as one 16-byte struct
@@ -2236,7 +2360,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              if (record->parent_point_count > 0) {
                  pool_slots[slots[i]].part_record = record;
                  pool_slots[slots[i]].parent = &pool_slots[slots[record->parent_slot_index]];
-@@ -3088,7 +3096,8 @@ void PoolSlot_LoadGroup(PoolPartSource *source, u32 group) {
+@@ -3088,7 +3202,8 @@ void PoolSlot_LoadGroup(PoolPartSource *source, u32 group) {
      } else {
          part = file->parts;
          pool_slots[groups[group][0]].part = part;
@@ -2246,7 +2370,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          pool_slots[groups[group][0]].part_record = NULL;
          pool_slots[groups[group][0]].parent = NULL;
      }
-@@ -3138,8 +3147,8 @@ void PoolNode_Pose(RelocEntry *node, PoolSlot *slots, f32 *parent_matrix, s32 fr
+@@ -3138,8 +3253,8 @@ void PoolNode_Pose(RelocEntry *node, PoolSlot *slots, f32 *parent_matrix, s32 fr
              slot->key_index = 0;
          }
          // match: with no keys, key, next and phase are used below without being set
@@ -2257,7 +2381,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
              for (;;) {
                  if (frame < key->frame + key->length) {
                      phase = (f32)(frame - key->frame) / (f32)key->length;
-@@ -3177,11 +3186,11 @@ void PoolNode_Pose(RelocEntry *node, PoolSlot *slots, f32 *parent_matrix, s32 fr
+@@ -3177,11 +3292,11 @@ void PoolNode_Pose(RelocEntry *node, PoolSlot *slots, f32 *parent_matrix, s32 fr
          sceVu0ScaleVectorXYZ(local[2], local[2], slot->part->scale[2]);
      }
      sceVu0MulMatrix(slot, parent_matrix, local);
@@ -2273,7 +2397,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      }
  }
  
-@@ -3207,11 +3216,11 @@ void PoolPartFile_Expand(PoolPartFile *source, PoolPartFile *dest) {
+@@ -3207,11 +3322,11 @@ void PoolPartFile_Expand(PoolPartFile *source, PoolPartFile *dest) {
      dest_strip = (PoolPartFlatStrip *)(dest_part + part_count);
      while (--part_count != -1) {
          *dest_part = *source_part;
@@ -2289,7 +2413,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
          while (--strip_count != -1) {
              // match: the strip's 0x20 bytes go over a word at a time through a union, between the other statements
              ((PoolPartStripWords *)dest_strip)->words[0] = ((PoolPartStripWords *)source_strip)->words[0];
-@@ -3245,7 +3254,7 @@ void PoolPartFile_Expand(PoolPartFile *source, PoolPartFile *dest) {
+@@ -3245,7 +3360,7 @@ void PoolPartFile_Expand(PoolPartFile *source, PoolPartFile *dest) {
  
  /* Draws a sprite: runs sprite handler `index` on it and draws what the handler gives back by its kind
     (0: a textured rectangle, 1: a word, 2: a number). */
@@ -2298,7 +2422,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      SpriteHandler handler = sprite_handlers[index];
      KindObject *object = NULL;
  
-@@ -3269,7 +3278,7 @@ void MenuSprite_DrawPlain(int owner, int index, int param) {
+@@ -3269,7 +3384,7 @@ void MenuSprite_DrawPlain(int owner, int index, int param) {
  
  /* Reads a whole file through the game's file functions into buffer; returns buffer, or 0 when the file
     does not open. */
@@ -2307,7 +2431,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      int file_handle;
  
      file_handle = File_Open(name, 0, 1);
-@@ -3279,7 +3288,7 @@ int MenuFile_Load(char *name, void *buffer) {
+@@ -3279,7 +3394,7 @@ int MenuFile_Load(char *name, void *buffer) {
      File_Read(file_handle, buffer, -1);
      File_Close(file_handle);
      FlushCache(0);
@@ -2316,7 +2440,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  }
  
  /* Reads a whole file into buffer; returns buffer, or NULL when the file does not open. */
-@@ -3323,7 +3332,7 @@ void MenuFile_IndexBlocks(char *file) {
+@@ -3323,7 +3438,7 @@ void MenuFile_IndexBlocks(char *file) {
          s32 offset = entries[i].offset;
          LoadedBlockRef *block = &menu_file_blocks[i];
  
@@ -2325,7 +2449,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      }
  }
  
-@@ -3397,9 +3406,11 @@ static void MenuTexture_UploadInStrips(TextureHeader *header) {
+@@ -3397,9 +3512,11 @@ static void MenuTexture_UploadInStrips(TextureHeader *header) {
      int clut_width;
      int clut_height;
  
@@ -2339,7 +2463,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      }
      image = (char *)header + sizeof(TextureHeader);
      strip_rows = 131068.0f / (((f32)(u32)header->data_offset - 16.0f) / width);
-@@ -3457,8 +3468,6 @@ void MenuTexture_UploadTwoCluts(TextureHeader *header, u64 *tex0_out, u64 *trail
+@@ -3457,8 +3574,6 @@ void MenuTexture_UploadTwoCluts(TextureHeader *header, u64 *tex0_out, u64 *trail
      if (tex0_out != NULL) {
          *tex0_out = header->tex0;
      }
@@ -2348,7 +2472,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
      image = (char *)header + sizeof(TextureHeader);
      switch (HEADER_TEX0(header)->psm) {
      case 0x00:
-@@ -3700,16 +3709,22 @@ static SpritePacket *MenuSprite_SlideRightAlt(SpritePacket *src_packet, int amou
+@@ -3700,16 +3815,22 @@ static SpritePacket *MenuSprite_SlideRightAlt(SpritePacket *src_packet, int amou
      return &copy;
  }
  
@@ -2377,7 +2501,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  }
  
  /* Sprite handler: a copy of the sprite, blue when the number it stands for (44 to 52) is above what the
-@@ -3866,8 +3881,10 @@ static SpritePacket *MenuSprite_TintMagicStat(SpritePacket *packet) {
+@@ -3866,8 +3987,10 @@ static SpritePacket *MenuSprite_TintMagicStat(SpritePacket *packet) {
      return &copy;
  }
  
@@ -2390,7 +2514,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  }
  
  /* Sprite handler: a copy of the sprite, opaque (alpha 0x80) when its slot's bit is set in the mask, else clear. */
-@@ -4272,6 +4289,109 @@ s16 MenuPad_Update(void) {
+@@ -4272,6 +4395,109 @@ s16 MenuPad_Update(void) {
      return menu_buttons;
  }
  
@@ -2500,7 +2624,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  /* the directional buttons' right and left */
  static s8 horizontal_repeating = 0;         /* 0x446DC0 TRUE while the held direction is repeating */
  static s8 horizontal_idle_frames = 0;       /* 0x446DC1 frames since the last step, stops at 11 */
-@@ -4566,12 +4686,11 @@ s32 MenuDraw_SetGsRegister(int reg_address, s64 reg_value) {
+@@ -4566,12 +4792,11 @@ s32 MenuDraw_SetGsRegister(int reg_address, s64 reg_value) {
      cursor++;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -2516,7 +2640,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..48d54a483a81535b933a293c2c336ed9
  }
  
  /* A copy of the sprite with the alpha passed in. */
-@@ -4584,7 +4703,7 @@ static SpritePacket *MenuSprite_SetAlpha(SpritePacket *packet, int alpha) {
+@@ -4584,7 +4809,7 @@ static SpritePacket *MenuSprite_SetAlpha(SpritePacket *packet, int alpha) {
  
  /* Draws a sprite like MenuSprite_DrawPlain, with handler entry_id % 1000; from 1000 on the sprite is drawn
     with `variant` as its alpha. */
