@@ -231,6 +231,8 @@ static int open_pc_renderer(void) {
     /* (before it opens: its pipelines are made through the kept cache from the first draw on) */
     snprintf(path, sizeof(path), "%s/pc_pipelines.bin", port_data_dir());
     gsr_pipeline_cache(path);
+    /* (the retro look's surface keys: their pipelines made before play too when they are on) */
+    gsr_set_surface_keys(port_settings.retro && port_settings.retro_surface);
     if (!(port_options.renderer == PORT_RENDERER_SCENE ? gsr_open_scene(NULL) : gsr_open(NULL))) {
         fprintf(stderr, "[gs] the %s renderer did not start (no Vulkan device it can use)\n",
                 port_options.renderer == PORT_RENDERER_SCENE ? "scene" : "PC");

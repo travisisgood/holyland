@@ -27,6 +27,8 @@ struct ScreenVkRetro {
     int blocks_w, blocks_h;          // the blocks across and down: the image the retro pass draws
     float block_w, block_h;          // the picture's texels a block
     const PortRetroPalette *palette; // its colours (count 0: none, the levels instead)
+    VkImageView key;                 // the picture's surface keys (GsnScanout's key_view; the dither pinned to them), or
+                                     // null: the screen's dither
     uint32_t palette_serial;         // changes when the palette does (never 0)
     float dither, gap, pattern, cell, levels; // screen_retro.frag's RetroConstants
 };

@@ -60,6 +60,9 @@ struct NativeBatch {
 // format, and the pixels (x, y, w, h). lower_field 1: a field shown at twice its lines that an interlaced TV shows
 // a line lower than the other (the odd lines): the game drew it half a field's line higher for that
 // (sceGsSetHalfOffset), so it is moved down a line of the picture.
+// The retro look's surface keys wanted (pcr_set_surface_keys, the presenter's): the scene renderer draws them
+bool surface_keys_wanted();
+
 struct ShownRect {
     uint32_t bp = 0, bw = 0, psm = 0, x = 0, y = 0, w = 0, h = 0;
     uint32_t lower_field = 0;
@@ -123,6 +126,13 @@ public:
     // Everything drawn so far recorded, the shown rectangle copied (scaled to dst's size) into dst, which the commands
     // that follow in cmd may read. False when there is nothing to show (dst left as it was).
     virtual bool scanout(Vulkan::CommandBuffer &cmd, const ShownRect &rect, const Vulkan::Image &dst) = 0;
+    // After scanout (true): the retro look's surface keys of the picture copied the same way into dst (RGBA8, the
+    // picture's size; pcr_prim.h's o_key). False when there are none (the screen's dither then): the scene renderer's.
+    virtual bool scanout_key(Vulkan::CommandBuffer &cmd, const Vulkan::Image &dst) {
+        (void)cmd;
+        (void)dst;
+        return false;
+    }
     // (a vblank shown again: docs/plans/scene-slice5-results.md) The last scanout was of rect, as the buffer is, and
     // nothing drawn, cleared or copied since meets what it read: the same picture. False when not known (the canvas).
     virtual bool scanout_unchanged(const ShownRect &rect) {

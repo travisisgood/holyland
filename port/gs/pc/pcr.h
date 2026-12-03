@@ -91,6 +91,9 @@ int pcr_scanout_take(GsnScanout *out);
 int pcr_scanout_take_tag(GsnScanout *out, uint64_t tag);
 void pcr_scanout_release(void);
 void pcr_set_present_scale(int width, int height, float sharpen);
+/* The retro look's surface keys (port/include/port/retro.h): the scene renderer draws them and hands them over with
+   each picture (GsnScanout's key_view) */
+void pcr_set_surface_keys(int on);
 int pcr_display_rect(const uint64_t *privileged, GsnRect *rect);
 void pcr_read_rect(const GsnRect *rect, uint32_t *rgba);
 

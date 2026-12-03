@@ -907,7 +907,7 @@ void free_sharpen() {
 // The picture (view, w x h, not sharpened) sharpened by strength into the render pass's image at x, y (the pass begun)
 // The retro look's draw (port/include/port/retro.h) for a picture of picture_w x picture_h, from the settings: its
 // palette read again whenever the name changes (once: a missing one is logged once, and drawn as no palette)
-ScreenVkRetro retro_draw(int picture_w, int picture_h) {
+ScreenVkRetro retro_draw(int picture_w, int picture_h, uint64_t key_view) {
     static PortRetroPalette palette;
     static char loaded[sizeof(port_settings.retro_palette)] = "";
     static bool tried = false;
@@ -930,6 +930,7 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h) {
     r.block_h = float(scale_y * pixel);
     r.palette = &palette;
     r.palette_serial = serial;
+    r.key = port_settings.retro_surface ? VkImageView(key_view) : VK_NULL_HANDLE;
     r.dither = float(std::clamp(port_settings.retro_dither, 0, 100)) / 100.0f;
     r.gap = float(std::clamp(port_settings.retro_gap, 0, 200)) / 1000.0f;
     r.pattern = float(std::clamp(port_settings.retro_pattern, 0, PORT_RETRO_PATTERNS - 1));
@@ -1907,6 +1908,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     // look, drawn first from it)
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
     const bool retro = screen_vk_up() && port_settings.retro != 0;
+    gsr_set_surface_keys(retro && port_settings.retro_surface); // (the scene renderer's keys for the pictures to come)
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();
@@ -2023,7 +2025,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         screen.scanlines = float(port_settings.crt_scanlines) / 100.0f;
         screen.brightness = float(port_settings.crt_brightness) / 100.0f;
         if (retro) {
-            screen.retro = retro_draw(int(scanout.width), int(scanout.height));
+            screen.retro = retro_draw(int(scanout.width), int(scanout.height), scanout.key_view);
         }
         // (the PC renderer's picture written before, read by the fragment shaders)
         VkMemoryBarrier read = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};

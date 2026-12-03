@@ -104,6 +104,25 @@ public:
         return records_on_;
     }
 
+    // The retro look's surface keys (port/include/port/retro.h, pcr_prim.h's o_key): with keys on, each plain or
+    // darkening pass into an RGBA8 colour target draws a key image of the target's size too, its second attachment,
+    // which the shader writes where the draw covers what is under it (set_call_state's mask). A key is made for a colour
+    // image the first time a keyed pass draws into it (zeroes: no surface), kept by the image's cookie, and let go
+    // once no pass has drawn into it for a while. Possible only with dynamic blend state and independent blending.
+    static constexpr VkFormat key_format = VK_FORMAT_R8G8B8A8_UNORM;
+    bool keys_possible() const {
+        return keys_possible_;
+    }
+    void set_keys(bool on) {
+        keys_on_ = on && keys_possible_;
+    }
+    bool keys_on() const {
+        return keys_on_;
+    }
+    // colour's key: made if it has none (null when it cannot be), or only if it has one (key_of)
+    const Vulkan::Image *key_for(const Vulkan::Image &colour);
+    const Vulkan::Image *key_of(const Vulkan::Image &colour) const;
+
     // What ends a run (Counts::ends): a draw that cannot join the call before it in one indirect draw
     enum End : uint32_t {
         end_pass,  // the pass's first call
@@ -317,6 +336,15 @@ private:
     Vulkan::ImageHandle dummy_uint_, dummy_float_;
     Vulkan::ImageHandle slow_gpu_images_[2]; // (KF4_DIAG_GPU_COPIES: slow_gpu)
     Vulkan::BufferHandle zeros_, no_clut_, no_trace_;
+    // (the surface keys: key_for)
+    struct KeyImage {
+        Vulkan::ImageHandle image;
+        uint64_t used = 0; // (key_clock_ when a pass last drew into it)
+    };
+    std::unordered_map<uint64_t, KeyImage> keys_; // (by the colour image's cookie)
+    uint64_t key_clock_ = 0;
+    bool keys_possible_ = false, keys_on_ = false;
+    bool keyed_pass_ = false; // (the pass being recorded draws a key: set_call_state's mask)
     Vulkan::BindlessDescriptorPoolHandle table_pool_;
     Vulkan::BindlessDescriptorSet table_{};
     Counts counts_;

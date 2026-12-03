@@ -89,6 +89,9 @@ Drawer::Drawer(Device &device, pcr::GpuTimes &times)
     dynamic_blend_ = dynamic_ds_ && want >= 2 && f.eds3_features.extendedDynamicState3ColorBlendEnable &&
                      f.eds3_features.extendedDynamicState3ColorBlendEquation &&
                      f.eds3_features.extendedDynamicState3ColorWriteMask;
+    // (the surface keys: two colour attachments blended and written apart, the second's mask its own)
+    keys_possible_ = dynamic_blend_ && f.enabled_features.independentBlend &&
+                     !(getenv("KF4_SCN_KEYS") && atoi(getenv("KF4_SCN_KEYS")) == 0);
     first_draw_ok_ = device_.image_format_is_supported(first_format, VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
                                                                          VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
                                                                          VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT);
@@ -191,13 +194,17 @@ void Drawer::make_programs() {
     first.sets[1].sampled_image_mask |= 1u << first_binding;
     first.sets[1].fp_mask |= 1u << first_binding;
     first.sets[1].meta[first_binding].array_size = 1;
+    // (pcr_prim.h's shaders write the retro look's surface key too, location 1: the keyed passes' second attachment)
+    ResourceLayout keyed = frag, first_keyed = first;
+    keyed.output_mask = first_keyed.output_mask = 3;
 #define SCN_PCR_SHADER(name, layout) device_.request_shader(pcr_spv_##name, sizeof(pcr_spv_##name), layout)
 // (exact Z: the shader made with PCR_EXACT_Z, <name>_xz, where it is on)
 #define SCN_PCR_SHADER_XZ(name, layout)                                                                                \
     (exact_z_ ? SCN_PCR_SHADER(name##_xz, layout) : SCN_PCR_SHADER(name, layout))
-    Shader *fs = SCN_PCR_SHADER_XZ(pcr_prim_frag, &frag), *efs = SCN_PCR_SHADER_XZ(pcr_prim_early_frag, &frag);
+    Shader *fs = SCN_PCR_SHADER_XZ(pcr_prim_frag, &keyed), *efs = SCN_PCR_SHADER_XZ(pcr_prim_early_frag, &keyed);
     Shader *idfs = device_.request_shader(scn_spv_scn_first_draw_frag, sizeof(scn_spv_scn_first_draw_frag), &frag);
-    Shader *firstfs = device_.request_shader(scn_spv_scn_prim_first_frag, sizeof(scn_spv_scn_prim_first_frag), &first);
+    Shader *firstfs =
+        device_.request_shader(scn_spv_scn_prim_first_frag, sizeof(scn_spv_scn_prim_first_frag), &first_keyed);
     Shader *vs[size_t(Program::count)] = {
         SCN_PCR_SHADER_XZ(pcr_prim_vert, &vert),      SCN_PCR_SHADER(pcr_nd000_vert, &batch_vert),
         SCN_PCR_SHADER(pcr_nd280_vert, &batch_vert),  SCN_PCR_SHADER(pcr_nd700_vert, &batch_vert),
@@ -208,9 +215,9 @@ void Drawer::make_programs() {
 #define SCN_REC_SHADER_ONE(name, layout) device_.request_shader(scn_spv_scn_##name, sizeof(scn_spv_scn_##name), layout)
 #define SCN_REC_SHADER(name, layout)                                                                                   \
     (exact_z_ ? SCN_REC_SHADER_ONE(name##_xz, layout) : SCN_REC_SHADER_ONE(name, layout))
-    Shader *fs_rec = SCN_REC_SHADER(pcr_prim_frag_rec, &frag), *efs_rec = SCN_REC_SHADER(pcr_prim_early_frag_rec, &frag);
+    Shader *fs_rec = SCN_REC_SHADER(pcr_prim_frag_rec, &keyed), *efs_rec = SCN_REC_SHADER(pcr_prim_early_frag_rec, &keyed);
     Shader *idfs_rec = SCN_REC_SHADER(first_draw_frag_rec, &frag);
-    Shader *firstfs_rec = SCN_REC_SHADER(prim_first_frag_rec, &first);
+    Shader *firstfs_rec = SCN_REC_SHADER(prim_first_frag_rec, &first_keyed);
     Shader *vs_rec[size_t(Program::count)] = {
         SCN_REC_SHADER(pcr_prim_vert_rec, &vert),        SCN_REC_SHADER(pcr_nd000_vert_rec, &batch_vert),
         SCN_REC_SHADER(pcr_nd280_vert_rec, &batch_vert), SCN_REC_SHADER(pcr_nd700_vert_rec, &batch_vert),
@@ -246,7 +253,7 @@ void Drawer::make_programs() {
     }
     // (slice 3d: program 0x280's two passes as one draw, pcr_prim.h's SCN_FUSE_280; the early tests: nothing discarded)
     fused_280_ = device_.request_program(SCN_REC_SHADER(pcr_nd280_vert_fuse, &batch_vert),
-                                         SCN_REC_SHADER(pcr_prim_early_frag_fuse, &frag));
+                                         SCN_REC_SHADER(pcr_prim_early_frag_fuse, &keyed));
 #undef SCN_REC_SHADER
 #undef SCN_REC_SHADER_ONE
 #undef SCN_PCR_SHADER_XZ
@@ -648,6 +655,10 @@ void Drawer::record(const Scene &scene, CommandBuffer &c, const PictureDraw *pic
     picture_ = picture;
     left_out_ = left_out;
     substitutes_ = substitutes;
+    // (the surface keys of colour images no pass has drawn into for a while let go: the image may be gone)
+    if ((++key_clock_ & 255) == 0) {
+        std::erase_if(keys_, [&](const auto &k) { return k.second.used + 4096 < key_clock_; });
+    }
     const Counts before = counts_;
     counts_.scenes++;
     counts_.picture_scenes += picture ? 1 : 0;
@@ -722,6 +733,36 @@ void Drawer::slow_gpu(CommandBuffer &c) {
         c.copy_image(dst, src, {0, 0, 0}, {0, 0, 0}, {4096, 4096, 1}, layers, layers);
         full_barrier(c);
     }
+}
+
+const Image *Drawer::key_of(const Image &colour) const {
+    auto it = keys_.find(colour.get_cookie());
+    return it != keys_.end() && it->second.image->get_width() == colour.get_width() &&
+                   it->second.image->get_height() == colour.get_height()
+               ? it->second.image.get()
+               : nullptr;
+}
+
+const Image *Drawer::key_for(const Image &colour) {
+    KeyImage &k = keys_[colour.get_cookie()];
+    k.used = key_clock_;
+    if (k.image && k.image->get_width() == colour.get_width() && k.image->get_height() == colour.get_height()) {
+        return k.image.get();
+    }
+    ImageCreateInfo info = ImageCreateInfo::render_target(colour.get_width(), colour.get_height(), key_format);
+    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    info.layout = ImageLayout::General;
+    info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
+    std::vector<uint8_t> zeros(size_t(info.width) * info.height * 4, 0);
+    const ImageInitialData none = {zeros.data(), 0, 0};
+    k.image = device_.create_image(info, &none);
+    if (!k.image) {
+        fprintf(stderr, "[scn] no image for a %ux%u surface key\n", info.width, info.height);
+        keys_.erase(colour.get_cookie());
+        return nullptr;
+    }
+    return k.image.get();
 }
 
 const Image &Drawer::image(const ImageHandle &h) const {
@@ -932,15 +973,33 @@ void Drawer::record_op(const Op &op, CommandBuffer &c) {
 void Drawer::record_pass(const Scene &scene, const Pass &pass, CommandBuffer &c) {
     counts_.passes++;
     RenderPassInfo rp;
+    keyed_pass_ = false;
     if (pass.colour) {
+        const Image &colour = image(pass.colour);
         rp.num_color_attachments = 1;
-        rp.color_attachments[0] = &image(pass.colour).get_view();
+        rp.color_attachments[0] = &colour.get_view();
         rp.store_attachments = 1;
         if (pass.clear_colour) {
             rp.clear_attachments = 1;
             rp.clear_color[0] = pass.colour_value;
         } else {
             rp.load_attachments = 1;
+        }
+        // (the surface key, the second attachment: cleared with the colour to no surface)
+        const Image *key = keys_on_ && pass.kind != PassKind::first_draw && colour.get_format() == key_format
+                               ? key_for(colour)
+                               : nullptr;
+        if (key) {
+            keyed_pass_ = true;
+            rp.num_color_attachments = 2;
+            rp.color_attachments[1] = &key->get_view();
+            rp.store_attachments |= 2;
+            if (pass.clear_colour) {
+                rp.clear_attachments |= 2;
+                rp.clear_color[1] = {};
+            } else {
+                rp.load_attachments |= 2;
+            }
         }
     }
     if (pass.depth) {
@@ -1200,7 +1259,12 @@ void Drawer::set_call_state(const RunKey &key, CommandBuffer &c) {
         c.set_blend_factors(key.src, key.src_alpha, key.dst, key.dst_alpha);
         c.set_blend_op(key.op, key.op_alpha);
     }
-    c.set_color_write_mask(key.mask);
+    // (the surface key's: where the call covers what is under it, its pass unblended or blended by the source's alpha, the
+    // shader's key alpha 1 where an unblended pass is drawn so (SCN_ALPHA_ONE) and 0 for the blended's own, the key under
+    // it kept; a program with no key out writes none, Granite's render_target_mask)
+    const bool covers = !key.blend || (key.src == VK_BLEND_FACTOR_SRC_ALPHA &&
+                                       key.dst == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA && key.op == VK_BLEND_OP_ADD);
+    c.set_color_write_mask(key.mask | (keyed_pass_ && (key.mask & 0x7u) != 0 && covers ? 0x70u : 0u));
     // (exact Z's settle: the stencil's decal_won bit, pcr_canvas.cpp's mark_decal_won and settle_decal_depth)
     // (own_after: PORT_SCENE_DEPTH_NEARER's colour pass, marking as mark_won does)
     const bool marks = key.stencil == RunKey::Stencil::mark_won || key.stencil == RunKey::Stencil::own_after;
@@ -1267,6 +1331,24 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
         times_.begin_draw(c, work_of(d), pcr::shader_state_key(clear));
         counts_.clears++;
         run_.after_clear = true;
+        if (keyed_pass_) {
+            // (a colour cleared clears its surface key too: no surface there)
+            VkClearAttachment att[3];
+            uint32_t n = 0;
+            bool colour = false;
+            for (uint32_t i = 0; i < d.clear_count; i++) {
+                att[n++] = d.clear_att[i];
+                colour = colour || (d.clear_att[i].aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) != 0;
+            }
+            if (colour) {
+                att[n] = {};
+                att[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                att[n].colorAttachment = 1;
+                n++;
+            }
+            c.clear_quad(d.clear_rect, att, n);
+            return;
+        }
         c.clear_quad(d.clear_rect, d.clear_att, d.clear_count);
         return;
     }
@@ -1637,11 +1719,18 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
     CommandBufferHandle cmd = device_.request_command_buffer();
     cmd->set_dynamic_state(dynamic_ds_, dynamic_blend_);
     for (VkFormat colour : colours) {
+      // (with the surface keys on: the passes into an RGBA8 target with its key too, set_call_state's mask by keyed_pass_)
+      for (bool keyed : {false, true}) {
+        if (keyed && !(keys_on_ && colour == key_format)) {
+            continue;
+        }
+        keyed_pass_ = keyed;
         for (VkFormat depth : depths) {
             if (colour == VK_FORMAT_UNDEFINED && depth == VK_FORMAT_UNDEFINED) {
                 continue;
             }
             ImageHandle colour_image = colour != VK_FORMAT_UNDEFINED ? attachment(colour, false) : ImageHandle();
+            ImageHandle key_image = keyed ? attachment(key_format, false) : ImageHandle();
             ImageHandle depth_image = depth != VK_FORMAT_UNDEFINED ? attachment(depth, true) : ImageHandle();
             if ((colour != VK_FORMAT_UNDEFINED && !colour_image) || (depth != VK_FORMAT_UNDEFINED && !depth_image)) {
                 continue; // (not a format this device draws into: no pass of it)
@@ -1650,6 +1739,10 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
             if (colour_image) {
                 rp.num_color_attachments = 1;
                 rp.color_attachments[0] = &colour_image->get_view();
+            }
+            if (key_image) {
+                rp.num_color_attachments = 2;
+                rp.color_attachments[1] = &key_image->get_view();
             }
             rp.depth_stencil = depth_image ? &depth_image->get_view() : nullptr;
             rp.render_area = {{0, 0}, {1, 1}};
@@ -1711,7 +1804,9 @@ std::vector<DeferredPipelineCompile> Drawer::pipeline_set(std::span<const VkForm
             }
             cmd->end_render_pass();
         }
+      }
     }
+    keyed_pass_ = false;
     device_.submit(cmd);
     return out;
 }

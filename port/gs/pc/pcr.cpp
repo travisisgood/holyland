@@ -427,6 +427,7 @@ public:
         s.whole_valid = false;
         s.sharpen = 0;
         s.check_valid = false;
+        s.key_valid = false;
         written_ = slot;
         return slot;
     }
@@ -461,6 +462,32 @@ public:
         }
         s.whole_valid = true;
         return s.image.get(); // (old let go here, on this thread: Granite destroys it once the GPU is past it)
+    }
+
+    // (the PC renderer's thread, between claim and publish) The slot's retro surface keys (GsnScanout's key_view), of the
+    // whole picture's size: made here as whole_image's is. Null when it cannot be made.
+    const Image *key_image(Device &device, int slot, uint32_t width, uint32_t height) {
+        bool fresh;
+        {
+            std::lock_guard<std::mutex> hold(lock_);
+            const Slot &s = slots_[slot];
+            fresh = !s.key || s.key->get_width() != width || s.key->get_height() != height;
+        }
+        ImageHandle made, old;
+        if (fresh) {
+            made = make_picture_image(device, width, height);
+            if (!made) {
+                return nullptr;
+            }
+        }
+        std::lock_guard<std::mutex> hold(lock_);
+        Slot &s = slots_[slot];
+        if (fresh) {
+            old = std::move(s.key);
+            s.key = std::move(made);
+        }
+        s.key_valid = true;
+        return s.key.get();
     }
 
     // (the PC renderer's thread, between claim and publish) The slot's picture at the window's size: made here when the
@@ -572,6 +599,7 @@ public:
         out.width = s.whole_valid ? s.width : s.scaled_width;
         out.height = s.whole_valid ? s.height : s.scaled_height;
         out.image_view = s.whole_valid ? uint64_t(s.image->get_view().get_view().view) : out.scaled_view;
+        out.key_view = s.whole_valid && s.key_valid ? uint64_t(s.key->get_view().get_view().view) : 0;
         taken_ = pick;
         return true;
     }
@@ -624,6 +652,8 @@ private:
         float sharpen = 0;         // (scaled left to the presenter to sharpen: left_to_sharpen)
         ImageHandle check;         // (KF4_PRESENT_FOLD_CHECK: scaled sharpened here, to compare: check_image)
         bool check_valid = false;
+        ImageHandle key;           // (the retro look's surface keys of the whole picture: key_image)
+        bool key_valid = false;
         uint64_t serial = 0; // 0: none published in it (or it is being written)
         uint64_t tag = 0;
         GsnPictureTurn turn{};
@@ -771,6 +801,7 @@ struct Settings {
     std::atomic<int> lod{GSN_LOD_SCALE}, aniso{1}, mode_2d{GSN_2D_PS2}, antialias{PORT_AA_OFF},
         layer_z{GSN_LAYER_Z_PS2}, native_draw{GSN_NATIVE_DRAW_NATIVE}, font{GSN_FONT_SHARP};
     std::atomic<uint32_t> present_size{0}, present_sharpen{0};
+    std::atomic<bool> surface_keys{false}; // (the retro look's surface keys: pcr_set_surface_keys)
     // (the controller's buttons: set on the main thread, read at each vblank on the PC renderer's)
     mutable std::mutex glyphs_lock;
     GsnGlyphs glyphs{};
@@ -1911,6 +1942,13 @@ public:
             if (whole) {
                 times.begin(*cmd, pcr::GpuWork::slot_copy);
                 copy_to_scanout(*cmd, *whole);
+                // (the retro look's surface keys with it, the slot's own)
+                const Image *key = key_ok_ ? scanout_.key_image(device_, slot, picture_key_->get_width(),
+                                                                picture_key_->get_height())
+                                           : nullptr;
+                if (key) {
+                    copy_to_scanout(*cmd, *key, *picture_key_);
+                }
                 times.begin(*cmd, pcr::GpuWork::picture);
             }
             if (scaled || whole) {
@@ -2120,6 +2158,13 @@ private:
             shown_rect_ = shown_rect;
             shown_ok_ = shown;
         }
+        key_ok_ = false;
+        if (shown && settings().surface_keys.load(std::memory_order_relaxed)) {
+            if (!picture_key_ || picture_key_->get_width() != size.width || picture_key_->get_height() != size.height) {
+                picture_key_ = ScanoutRing::make_picture_image(device_, size.width, size.height);
+            }
+            key_ok_ = picture_key_ && canvas->scanout_key(cmd, *picture_key_);
+        }
         if (!shown) {
             cmd.clear_image(*picture_, clear_.value);
         } else if (!leave_aa) {
@@ -2241,11 +2286,13 @@ private:
     // The picture into a slot of the scanout ring, after whatever the presenter submitted before (it reads the
     // slot after a barrier of its own)
     void copy_to_scanout(CommandBuffer &cmd, const Image &slot) {
+        copy_to_scanout(cmd, slot, *picture_);
+    }
+    void copy_to_scanout(CommandBuffer &cmd, const Image &slot, const Image &from) {
         const VkImageSubresourceLayers colour = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         cmd.barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
-        cmd.copy_image(slot, *picture_, {0, 0, 0}, {0, 0, 0}, {picture_->get_width(), picture_->get_height(), 1},
-                       colour, colour);
+        cmd.copy_image(slot, from, {0, 0, 0}, {0, 0, 0}, {from.get_width(), from.get_height(), 1}, colour, colour);
         cmd.barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     }
@@ -2356,6 +2403,9 @@ private:
     pcr::ShownRect shown_rect_; // (draw_picture's last scanout, and whether it showed anything)
     bool shown_ok_ = false;
     ImageHandle picture_;
+    // (the retro look's surface keys of the picture: the canvas's scanout_key; key_ok_ while they are this picture's)
+    ImageHandle picture_key_;
+    bool key_ok_ = false;
     ImageHandle spare_picture_; // (the picture's kind and size: what FXAA draws into, swapped with picture_)
     ImageHandle scaled_work_; // (scale_for_window: the picture scaled, before the sharpening)
     BufferHandle readback_;
@@ -4313,6 +4363,14 @@ extern "C" int pcr_scanout_take(GsnScanout *out) {
 
 extern "C" void pcr_scanout_release(void) {
     renderer()->scanout().release();
+}
+
+extern "C" void pcr_set_surface_keys(int on) {
+    settings().surface_keys.store(on != 0, std::memory_order_relaxed);
+}
+
+bool pcr::surface_keys_wanted() {
+    return settings().surface_keys.load(std::memory_order_relaxed);
 }
 
 extern "C" void pcr_set_present_scale(int width, int height, float sharpen) {

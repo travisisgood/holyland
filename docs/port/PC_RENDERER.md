@@ -220,6 +220,21 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   changes; the shader searches all of them (no lookup table).
 - Cost (RTX 4090, 1593 x 896 window, 2x widescreen, `KF4_PRESENT_TIME=1`): the presenter's 0.011 ms a picture
   without it, 0.032 with a 64-colour palette at Pixel Size 1, 0.10 with 256 colours.
+- Built-in palettes (`tools/make_palettes.py` into `port/platform/retro_palettes.h`, listed before the folder's):
+  Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Balanced 16 to 256
+  (a centroidal Voronoi tessellation of the sRGB gamut in OKLab: evenly spaced), and ramps made in OKLCh (Torchlight,
+  Moonlight, Ember, Amber, Bone, Verdant).
+- Surface-stable dither (`retro_surface`, on): the scene renderer draws a surface key beside each RGBA8 target while
+  it is on (`pcr_set_surface_keys`; `Drawer::key_for`, the plain and darkening passes' second attachment, made and
+  kept by the target's cookie). `pcr_prim.h` writes it (`o_key`): the texture's texel, level 0's, x and y mod 256,
+  and log2 of the texels a pixel; alpha 1 where the draw's alpha out is whole. `set_call_state` lets it be written
+  by unblended passes and those blended by the source's alpha (see-through pixels keep the key under them), never by
+  others; the programs that write it are made with `output_mask` 3. Clears clear it, pictures between's stand-ins
+  copy it, `scanout_key` copies it as the picture is, and the scanout ring hands it over (`GsnScanout::key_view`).
+  The retro pass takes the key at each block's centre: its dither cell is a texel, or 2 to 16 of them where texels
+  are smaller than a block, so the pattern holds on the walls as the view turns (a 22-pixel turn moved the
+  thresholds 19 pixels with the scene, 2026-12-03). No texture there: the screen's dither. Needs dynamic blend state
+  and independent blending (`KF4_SCN_KEYS=0`: never); `KF4_RETRO_KEYS=1` shows the keys as colours.
 
 ## Drivers without synchronization2 (2026-11-22)
 

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "shaders/screen_spirv.h"
@@ -116,8 +117,9 @@ struct RetroConstants {
     float pattern;
     float cell;
     float levels;
+    float keyed;
 };
-static_assert(sizeof(RetroConstants) == 32, "screen_retro.frag's RetroConstants");
+static_assert(sizeof(RetroConstants) == 36, "screen_retro.frag's RetroConstants");
 
 // A slot's lines image (Hyllian's first pass), made again when the letterbox's width or the beams change
 struct Lines {
@@ -444,17 +446,18 @@ bool make_pipelines(VkRenderPass window_pass) {
 
 // The retro pass's sets (the picture and the slot's palette) and its pipeline's layout, and each slot's palette buffer
 bool make_retro_layouts(uint32_t frames) {
-    VkDescriptorSetLayoutBinding bindings[2] = {
+    VkDescriptorSetLayoutBinding bindings[3] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo set_layout = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    set_layout.bindingCount = 2;
+    set_layout.bindingCount = 3;
     set_layout.pBindings = bindings;
     if (d.vk.vkCreateDescriptorSetLayout(d.device, &set_layout, nullptr, &d.retro_set_layout) != VK_SUCCESS) {
         d.retro_set_layout = VK_NULL_HANDLE;
         return false;
     }
-    VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, frames},
+    VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * frames},
                                      {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, frames}};
     VkDescriptorPoolCreateInfo pool = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = frames;
@@ -566,6 +569,12 @@ bool drawable(const ScreenVkDraw &draw) {
     return known_shader(draw.shader) || (draw.shader == PORT_SCREEN_OFF && draw.retro.on);
 }
 
+// (developers', KF4_RETRO_KEYS=1) the retro pass shows the surface keys as they are
+bool key_view_debug() {
+    static const bool on = std::getenv("KF4_RETRO_KEYS") && std::atoi(std::getenv("KF4_RETRO_KEYS")) != 0;
+    return on;
+}
+
 // The retro pass: the picture (slot.picture_set's) into the slot's blocks, which slot.retro_out_set then shows
 bool draw_retro(VkCommandBuffer cmd, Slot &slot, const ScreenVkDraw &draw) {
     const ScreenVkRetro &r = draw.retro;
@@ -581,17 +590,22 @@ bool draw_retro(VkCommandBuffer cmd, Slot &slot, const ScreenVkDraw &draw) {
                     sizeof(r.palette->lab));
         slot.palette_serial = r.palette_serial;
     }
-    VkDescriptorImageInfo image = {d.sampler, draw.picture, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = slot.retro_in_set;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    d.vk.vkUpdateDescriptorSets(d.device, 1, &write, 0, nullptr);
+    // (binding 2, the surface keys: the picture again where there are none, unread then)
+    VkDescriptorImageInfo images[2] = {{d.sampler, draw.picture, VK_IMAGE_LAYOUT_GENERAL},
+                                       {d.sampler, r.key != VK_NULL_HANDLE ? r.key : draw.picture,
+                                        VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet writes[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+    for (uint32_t i = 0; i < 2; i++) {
+        writes[i].dstSet = slot.retro_in_set;
+        writes[i].dstBinding = i == 0 ? 0 : 2;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].pImageInfo = &images[i];
+    }
+    d.vk.vkUpdateDescriptorSets(d.device, 2, writes, 0, nullptr);
 
     const RetroConstants constants = {{r.block_w, r.block_h}, float(count), r.dither, r.gap, r.pattern, r.cell,
-                                      r.levels};
+                                      r.levels, r.key == VK_NULL_HANDLE ? 0.0f : key_view_debug() ? 2.0f : 1.0f};
     VkRenderPassBeginInfo pass = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = d.retro_pass;
     pass.framebuffer = slot.blocks.framebuffer;

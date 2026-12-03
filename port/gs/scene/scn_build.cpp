@@ -237,6 +237,7 @@ public:
             depths.push_back(VK_FORMAT_D16_UNORM);
         }
         const std::vector<Vulkan::Program *> compute = drawer_.compute_programs();
+        drawer_.set_keys(pcr::surface_keys_wanted()); // (its keyed passes' pipelines made too when they are on)
         pcr::warm_drawing(device_, drawer_.pipeline_set(colours, depths), compute);
     }
 
@@ -728,6 +729,7 @@ public:
             scanout_lower_field(out, *s->image, x0, y0, x1, y1, dst);
             return true;
         }
+        key_from_ = {s->image.get(), x0, y0, x1, y1}; // (scanout_key's)
         // (what it read, for scanout_unchanged: the picture is the same while nothing meets it)
         last_scanout_ = {true, shown_rect, s->image, {{x0, y0}, {uint32_t(x1 - x0), uint32_t(y1 - y0)}}};
         if (!drawn.empty()) {
@@ -766,6 +768,7 @@ public:
             return false;
         }
         counts_.pictures_shown++;
+        key_from_ = {&from, x0, y0, x1, y1}; // (scanout_key's: the stand-in's key)
         const VkRect2D shown = {{x0, y0}, {uint32_t(x1 - x0), uint32_t(y1 - y0)}};
         std::vector<Layer> drawn;
         const bool same_size = uint32_t(x1 - x0) == dst.get_width() && uint32_t(y1 - y0) == dst.get_height();
@@ -796,6 +799,24 @@ public:
         } else {
             out.blit_image(dst, from, {0, 0, 0}, {int32_t(dst.get_width()), int32_t(dst.get_height()), 1}, {x0, y0, 0},
                            {x1 - x0, y1 - y0, 1}, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
+        }
+        return true;
+    }
+
+    // After scanout: the retro look's surface keys of the picture (pcr_prim.h's o_key) copied the same way into dst
+    bool scanout_key(CommandBuffer &out, const Image &dst) override {
+        const KeyFrom k = key_from_;
+        key_from_ = {};
+        const Image *key = k.image && drawer_.keys_on() ? drawer_.key_of(*k.image) : nullptr;
+        if (!key || k.x1 <= k.x0 || k.y1 <= k.y0) {
+            return false;
+        }
+        const VkImageSubresourceLayers colour = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        if (uint32_t(k.x1 - k.x0) == dst.get_width() && uint32_t(k.y1 - k.y0) == dst.get_height()) {
+            out.copy_image(dst, *key, {0, 0, 0}, {k.x0, k.y0, 0}, {dst.get_width(), dst.get_height(), 1}, colour, colour);
+        } else {
+            out.blit_image(dst, *key, {0, 0, 0}, {int32_t(dst.get_width()), int32_t(dst.get_height()), 1},
+                           {k.x0, k.y0, 0}, {k.x1 - k.x0, k.y1 - k.y0, 1}, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
         }
         return true;
     }
@@ -837,6 +858,7 @@ public:
         apply_scale();
         vblank_ = game_vblank;
         close_scene(true);
+        drawer_.set_keys(pcr::surface_keys_wanted()); // (the retro look's surface keys, from the next scene)
         last_stretch_ = std::move(stretch_);
         stretch_.clear();
         {
@@ -1848,6 +1870,23 @@ public:
                             });
                 counts_.stand_in_copies++;
                 break;
+            }
+            // (the retro look's surface keys: the stand-in's as the live image's, where it was copied)
+            const Image *live_key = !si.depth && drawer_.keys_on() && si.start != StandIn::Start::first_draw
+                                        ? drawer_.key_of(live)
+                                        : nullptr;
+            const Image *to_key = live_key ? drawer_.key_for(to) : nullptr;
+            if (to_key && si.start == StandIn::Start::copy_whole) {
+                cmd->copy_image(*to_key, *live_key, {0, 0, 0}, {0, 0, 0}, {live.get_width(), live.get_height(), 1},
+                                layers, layers);
+            } else if (to_key && si.start == StandIn::Start::copy_around) {
+                copy_around({{0, 0}, {live.get_width(), live.get_height()}}, si.cleared,
+                            [&](int32_t x, int32_t y, int32_t w, int32_t h) {
+                                if (w > 0 && h > 0) {
+                                    cmd->copy_image(*to_key, *live_key, {x, y, 0}, {x, y, 0},
+                                                    {uint32_t(w), uint32_t(h), 1}, layers, layers);
+                                }
+                            });
             }
         }
         Drawer::PictureDraw pd;
@@ -3384,6 +3423,13 @@ private:
         }
         pass_.open = false; // (what follows is not the darkening's)
     }
+
+    // (scanout_key's) the image the last scanout read the picture from (the target, or a picture's stand-in), and where
+    struct KeyFrom {
+        const Image *image = nullptr;
+        int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    KeyFrom key_from_;
 
     // ---- Targets ----
     ImageHandle make_target_image(uint32_t width, uint32_t height, bool depth, uint32_t psm) {

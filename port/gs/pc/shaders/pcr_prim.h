@@ -58,6 +58,16 @@ layout(location = 0) out vec4 o_color;
 // alpha (the blend's SRC1_COLOR and ONE_MINUS_SRC1_ALPHA); the colour out's alpha then the alpha the blend would have
 // written)
 layout(location = 0, index = 1) out vec4 o_factor;
+#else
+// The retro look's surface key (port/include/port/retro.h; the scene renderer's second attachment, scn_draw.cpp's
+// keyed passes; discarded where a pass has none): the texture's texel at this pixel, level 0's, its x and y mod 256 in
+// r and g, and b the texels a pixel's log2 (+8, / 16; 0: no texture here, the screen's dither). a: 1 where the draw
+// covers what is under it (its alpha out whole), else 0: a pass blended by the source's alpha keeps the key under it
+// there (scn_draw.cpp's set_call_state writes the key only for those and unblended passes). The presenter's retro
+// pass pins its dither to it.
+#define PCR_KEY 1
+layout(location = 1) out vec4 o_key;
+vec4 pcr_key = vec4(0.0);
 #endif
 
 layout(set = 1, binding = 0) uniform usampler2D u_texels;  // RGBA8 raw (R8G8B8A8_UINT) or indices (R8_UINT)
@@ -727,6 +737,18 @@ void main() {
         uv_dx = dFdx(uv);
         uv_dy = dFdy(uv);
     }
+#ifdef PCR_KEY
+    {
+        // (the derivatives outside the branch: a run's pixels may be of records that differ in TME)
+        vec2 uv = texture_uv();
+        vec2 kdx = dFdx(uv), kdy = dFdy(uv);
+        float texels = max(max(length(kdx), length(kdy)), 1.0 / 256.0);
+        uvec2 at = uvec2(ivec2(floor(uv))) & 255u;
+        pcr_key = (pc.flags & PCR_F_TME) != 0u
+                      ? vec4(vec2(at) / 255.0, clamp((log2(texels) + 8.0) / 16.0, 1.0 / 255.0, 1.0), 0.0)
+                      : vec4(0.0);
+    }
+#endif
 #ifndef PCR_EARLY
     if ((pc.flags & PCR_F_DATE) != 0u) {
         uint da = destination().a;
@@ -826,6 +848,11 @@ void main() {
     }
 #endif
     trace(PCR_TRACE_SHADED, uvec4(rgb, c.a));
+#ifdef PCR_KEY
+    // (a: the blend by the source's alpha takes the key where the draw covers what is under it, its alpha out whole,
+    // and keeps the key under it where it is see-through; an unblended pass takes it whatever its alpha)
+    o_key = vec4(pcr_key.rgb, o_color.a >= 0.99 ? 1.0 : 0.0);
+#endif
     if ((pc.flags & PCR_F_DECAL_LOSS) != 0u) {
         o_color = vec4(16.0 / 255.0, 0.0, 16.0 / 255.0, 1.0);
     }

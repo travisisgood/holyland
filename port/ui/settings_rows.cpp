@@ -450,6 +450,13 @@ void describe_retro_gap(int gap, char *out, size_t size) {
         std::snprintf(out, size, "%d", gap);
     }
 }
+int get_retro_surface() {
+    return port_settings.retro_surface != 0;
+}
+void set_retro_surface(int on) {
+    port_settings.retro_surface = on;
+    changed();
+}
 bool retro_gap_shown() {
     return retro_dithers() && !retro_no_palette();
 }
@@ -537,6 +544,10 @@ const SettingRow display_rows[] = {
      retro_shown},
     {"Dither Pattern", "The pattern the colours are mixed in.", RowKind::choice, retro_patterns, {}, get_retro_pattern,
      set_retro_pattern, nullptr, nullptr, retro_dithers},
+    {"Surface-Stable Dither",
+     "On: the pattern is pinned to the walls, floors and models, one step a texture pixel, so it holds still as you "
+     "move. Off: it is laid on the screen, and the world slides under it.",
+     RowKind::toggle, on_off, {}, get_retro_surface, set_retro_surface, nullptr, nullptr, retro_dithers},
     {"Dither Size", "How many of the big pixels each step of the pattern covers.", RowKind::number, {}, {1, 8, 1},
      get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
     {"Dither Threshold",
