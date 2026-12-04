@@ -77,7 +77,7 @@ Placed place(uint slot, bool sphere) {
     }
     r.zown = scn_own_zfrac(pl.zf, r.zframe);
     r.pad1 = 0u;
-    r.opos = vec4(qf(slot, 0u).xyz, 1.0);
+    r.opos = vec4(qf(slot, 0u).xyz, float(s)); // (w: its bone, the vertex set: pcr_nd280.vert's mixed_bones)
     return r;
 }
 

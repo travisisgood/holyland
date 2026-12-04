@@ -28,6 +28,11 @@ layout(location = 15) noperspective out vec4 v_oposq;
 // 1 y, 2 z, from its three corners' places, the same for every pixel of it (the pixels' own derivatives, near halfway
 // between two axes, flipped between them in a speckle); 3: not known. Carried in v_rect.y, unread for a native draw.
 uint face_axis = 3u;
+// (the retro look's surface pixels) a triangle whose corners are of both of the draw's bones (a joint's: vertex_set):
+// their places are each in their own bone's space, so across it they are no place on the model, and its cells came
+// out long stripes (2026-12-04, Travis: "stretching on npcs"). It has no model place: the screen's blocks, as the
+// effects'.
+bool mixed_bones = false;
 uint face_axis_of(vec3 a, vec3 b, vec3 c) {
     vec3 n = abs(cross(b - a, c - a));
     return n.x >= n.y && n.x >= n.z ? 0u : n.y >= n.z ? 1u : 2u;
@@ -125,6 +130,7 @@ void main() {
     bool moving = (draws[record].info.y & ND_C_MOVING) != 0;
     Placed c = at_slot(slot);
     face_axis = face_axis_of(at_slot(tri.x).opos.xyz, at_slot(tri.y).opos.xyz, at_slot(tri.z).opos.xyz);
+    mixed_bones = at_slot(tri.x).opos.w != at_slot(tri.y).opos.w || at_slot(tri.x).opos.w != at_slot(tri.z).opos.w;
     // (the colour: the kick's for a flat triangle's first pass, as pcr_nd280.vert's lit_colour(gouraud ? slot : kick))
     uvec4 rgba = scn_unpack_rgba(!sphere && !gouraud ? at_slot(kick).rgba : c.rgba);
     gl_ClipDistance[0] = c.cut;
@@ -156,7 +162,7 @@ void main() {
         }
         whole_position(cw, w0, w1, w2, offset, false);
         float qn = 1.0 / cw.w;
-        v_oposq = vec4(c.opos.xyz, 1.0) * qn;
+        v_oposq = mixed_bones ? vec4(0.0) : vec4(c.opos.xyz, 1.0) * qn;
         if (!sphere) {
             v_stq = c.st.xyz * qn;
             v_color = vec4(rgba) * qn;
@@ -200,7 +206,7 @@ void main() {
     v_stq = stq;
     v_fog = c.st.w;
     v_rect = uvec2(PCR_NO_RECT, face_axis);
-    v_oposq = vec4(c.opos.xyz, 1.0) * (c.q * f);
+    v_oposq = mixed_bones ? vec4(0.0) : vec4(c.opos.xyz, 1.0) * (c.q * f);
 }
 #else
 void main() {
@@ -230,6 +236,7 @@ void main() {
     int s = vertex_set(slot);
     Place pl = vu_place(slot);
     face_axis = face_axis_of(qf(tri.x, 0u).xyz, qf(tri.y, 0u).xyz, qf(tri.z, 0u).xyz);
+    mixed_bones = vertex_set(tri.x) != vertex_set(tri.y) || vertex_set(tri.x) != vertex_set(tri.z);
     float q = pl.q;
     // the mirror image's cut at the water (pcr_nd000.vert's): drawn whole, as it is; on the screen, by q
     float cut = d.clip == vec4(0.0) ? 0.0 : dot(d.clip, d.vertex[s] * qf(slot, 0u));
@@ -269,7 +276,7 @@ void main() {
         }
         whole_position(c, w0, w1, w2, offset, false);
         float qn = 1.0 / c.w;
-        v_oposq = vec4(qf(slot, 0u).xyz, 1.0) * qn;
+        v_oposq = mixed_bones ? vec4(0.0) : vec4(qf(slot, 0u).xyz, 1.0) * qn;
 #ifdef SCN_FUSE_280
         {
             vec4 acc = vu_transform3(d.sphere[s], qf(slot, 1u).xyz);
@@ -350,6 +357,6 @@ void main() {
     v_stq = stq;
     v_fog = float((w16 >> 4) & 0xFFu);
     v_rect = uvec2(PCR_NO_RECT, face_axis);
-    v_oposq = vec4(qf(slot, 0u).xyz, 1.0) * (q * f);
+    v_oposq = mixed_bones ? vec4(0.0) : vec4(qf(slot, 0u).xyz, 1.0) * (q * f);
 }
 #endif
