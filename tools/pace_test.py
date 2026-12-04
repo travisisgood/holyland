@@ -66,13 +66,19 @@ def owner_data_dir():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "holyland")
 
 
-def data_folder(keep, name):
+def data_folder(keep, name, settings=None):
+    """A run's data folder: the pipeline caches of the owner's (or of --settings' folder), and with --settings that
+    settings.json, read (KF4_READ_SETTINGS) though the run has a pad script."""
     folder = os.path.join(keep, name)
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    src = os.path.join(owner_data_dir(), "native_gs_pipelines.bin")
-    if os.path.exists(src):
-        shutil.copy(src, folder)
+    source = os.path.dirname(os.path.abspath(settings)) if settings else owner_data_dir()
+    for cache in ("pc_pipelines.bin", "native_gs_pipelines.bin"):
+        src = os.path.join(source, cache)
+        if os.path.exists(src):
+            shutil.copy(src, folder)
+    if settings:
+        shutil.copy(settings, os.path.join(folder, "settings.json"))
     return folder
 
 
@@ -90,12 +96,14 @@ def command(args, folder, map_index, frames, flags):
         where = ["--input", PAD, "--teleport", "%d:%s" % (TELEPORT, place_of(map_index)), "--invincible"]
     return [args.exe, "--disc", args.disc, "--headless", "--no-audio", "--saves", "none", "--clock",
             "2026-01-01T12:00:00"] + where + ["--frames", str(frames), "--stats", "--dump-frames", str(frames - 1), "--dump-dir", folder, "--frame-rate",
-            args.frame_rate or str(args.hz)] + flags + OWNER + args.extra
+            args.frame_rate or str(args.hz)] + flags + ([] if getattr(args, "settings", None) else OWNER) + args.extra
 
 
 def run(args, name, map_index, frames, env_extra, flags):
-    folder = data_folder(args.keep, name)
+    folder = data_folder(args.keep, name, getattr(args, "settings", None))
     env = dict(os.environ, KF4_DATA_DIR=folder, **env_extra)
+    if getattr(args, "settings", None):
+        env["KF4_READ_SETTINGS"] = "1"
     cmd = command(args, folder, map_index, frames, flags)
     result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     with open(os.path.join(folder, "run.log"), "w") as f:
@@ -181,6 +189,8 @@ def main():
     parser.add_argument("--quick-load", help="a quick save loaded in place of the teleport (one place: --maps unread)")
     parser.add_argument("--input", help="with --quick-load: the pad script played (default tests/newgame.pad)")
     parser.add_argument("--from", dest="start", type=int, default=0, help="with --quick-load: the first vblank counted")
+    parser.add_argument("--settings", help="a settings.json played with in place of OWNER's picture settings (its folder's "
+                        "pipeline caches with it)")
     parser.add_argument("extra", nargs="*")
     args = parser.parse_args()
     if not args.disc:
