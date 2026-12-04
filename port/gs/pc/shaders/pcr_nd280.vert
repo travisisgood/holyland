@@ -24,6 +24,15 @@ layout(location = 12) noperspective out float v_color_q;
 // and Q: divided again at each pixel, the place on the model there; w 0: none (the 2D, the effects)
 layout(location = 15) noperspective out vec4 v_oposq;
 
+// (the retro look's surface pixels, pcr_prim.h) the triangle's own face: which of its model's axes it faces most, 0 x,
+// 1 y, 2 z, from its three corners' places, the same for every pixel of it (the pixels' own derivatives, near halfway
+// between two axes, flipped between them in a speckle); 3: not known. Carried in v_rect.y, unread for a native draw.
+uint face_axis = 3u;
+uint face_axis_of(vec3 a, vec3 b, vec3 c) {
+    vec3 n = abs(cross(b - a, c - a));
+    return n.x >= n.y && n.x >= n.z ? 0u : n.y >= n.z ? 1u : 2u;
+}
+
 layout(location = 3) flat out uvec2 v_rect; // (the 2D mode's: none for a native draw)
 out float gl_ClipDistance[1]; // the mirror image's cut at the water (pcr_nd000.vert's mirror_cut)
 #ifdef SCN_FUSE_280
@@ -115,6 +124,7 @@ void main() {
     ivec2 offset = ((instance >> 28) & 1u) != 0u ? off.zw : off.xy;
     bool moving = (draws[record].info.y & ND_C_MOVING) != 0;
     Placed c = at_slot(slot);
+    face_axis = face_axis_of(at_slot(tri.x).opos.xyz, at_slot(tri.y).opos.xyz, at_slot(tri.z).opos.xyz);
     // (the colour: the kick's for a flat triangle's first pass, as pcr_nd280.vert's lit_colour(gouraud ? slot : kick))
     uvec4 rgba = scn_unpack_rgba(!sphere && !gouraud ? at_slot(kick).rgba : c.rgba);
     gl_ClipDistance[0] = c.cut;
@@ -136,7 +146,7 @@ void main() {
     }
     if (whole) {
         Whole cw = which == 0u ? w0 : which == 1u ? w1 : w2;
-        v_rect = uvec2(PCR_NO_RECT);
+        v_rect = uvec2(PCR_NO_RECT, face_axis);
         if (whole_outside(w0, w1, w2)) {
             whole_not_drawn();
             v_color = vec4(0.0);
@@ -189,7 +199,7 @@ void main() {
     v_color = vec4(rgba);
     v_stq = stq;
     v_fog = c.st.w;
-    v_rect = uvec2(PCR_NO_RECT);
+    v_rect = uvec2(PCR_NO_RECT, face_axis);
     v_oposq = vec4(c.opos.xyz, 1.0) * (c.q * f);
 }
 #else
@@ -219,6 +229,7 @@ void main() {
     ivec4 X = mesh.q[slot * 4u + 4u];
     int s = vertex_set(slot);
     Place pl = vu_place(slot);
+    face_axis = face_axis_of(qf(tri.x, 0u).xyz, qf(tri.y, 0u).xyz, qf(tri.z, 0u).xyz);
     float q = pl.q;
     // the mirror image's cut at the water (pcr_nd000.vert's): drawn whole, as it is; on the screen, by q
     float cut = d.clip == vec4(0.0) ? 0.0 : dot(d.clip, d.vertex[s] * qf(slot, 0u));
@@ -245,7 +256,7 @@ void main() {
     }
     if (whole) {
         Whole c = which == 0u ? w0 : which == 1u ? w1 : w2;
-        v_rect = uvec2(PCR_NO_RECT);
+        v_rect = uvec2(PCR_NO_RECT, face_axis);
         if (whole_outside(w0, w1, w2)) {
             whole_not_drawn();
             v_color = vec4(0.0);
@@ -338,7 +349,7 @@ void main() {
     v_color = vec4(rgba);
     v_stq = stq;
     v_fog = float((w16 >> 4) & 0xFFu);
-    v_rect = uvec2(PCR_NO_RECT);
+    v_rect = uvec2(PCR_NO_RECT, face_axis);
     v_oposq = vec4(qf(slot, 0u).xyz, 1.0) * (q * f);
 }
 #endif

@@ -29,6 +29,15 @@ layout(location = 3) flat out uvec2 v_rect; // (the 2D mode's: none for a native
 // and Q: divided again at each pixel, the place on the model there; w 0: none (the 2D, the effects)
 layout(location = 15) noperspective out vec4 v_oposq;
 
+// (the retro look's surface pixels, pcr_prim.h) the triangle's own face: which of its model's axes it faces most, 0 x,
+// 1 y, 2 z, from its three corners' places, the same for every pixel of it (the pixels' own derivatives, near halfway
+// between two axes, flipped between them in a speckle); 3: not known. Carried in v_rect.y, unread for a native draw.
+uint face_axis = 3u;
+uint face_axis_of(vec3 a, vec3 b, vec3 c) {
+    vec3 n = abs(cross(b - a, c - a));
+    return n.x >= n.y && n.x >= n.z ? 0u : n.y >= n.z ? 1u : 2u;
+}
+
 out float gl_ClipDistance[1]; // the mirror image's cut at the water (mirror_cut)
 
 // a picture between's (port/gs/pc/pcr_between.h; zeros outside one)
@@ -60,7 +69,7 @@ float mirror_cut(vec4 v) {
 // triangle as the near cut's pieces, whose corners' colours are the triangle's in 3D. (Not the kick's alone for a
 // triangle with a corner behind the eye: a wall beside the player turned a flat colour for the pictures it was cut in.)
 void draw_whole(Whole c, Whole w0, Whole w1, Whole w2, vec3 st, bool gouraud, uint at, uint kick) {
-    v_rect = uvec2(PCR_NO_RECT);
+    v_rect = uvec2(PCR_NO_RECT, face_axis);
     v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) / c.w;
     if (whole_outside(w0, w1, w2)) {
         whole_not_drawn();
@@ -132,6 +141,7 @@ void main() {
     pcr_pass_record(); // (the fragment stage's fields: pcr_common.h)
 #endif
     uvec4 tri = tris[triangle];
+    face_axis = face_axis_of(at_vertex(tri.x).opos.xyz, at_vertex(tri.y).opos.xyz, at_vertex(tri.z).opos.xyz);
     uint which = uint(gl_VertexIndex) % 3u;
     uint at = which == 0u ? tri.x : which == 1u ? tri.y : tri.z;
     uint kick = tri.w & 0x0FFFFFFFu;
@@ -159,7 +169,7 @@ void main() {
         if (gone || whole_behind(w0, w1, w2)) {
             // (pcr_nd000.vert's draw_whole)
             Whole cw = which == 0u ? w0 : which == 1u ? w1 : w2;
-            v_rect = uvec2(PCR_NO_RECT);
+            v_rect = uvec2(PCR_NO_RECT, face_axis);
             if (whole_outside(w0, w1, w2)) {
                 whole_not_drawn();
                 v_color = vec4(0.0);
@@ -203,7 +213,7 @@ void main() {
     v_color = vec4(rgba);
     v_stq = stq;
     v_fog = c.st.w;
-    v_rect = uvec2(PCR_NO_RECT);
+    v_rect = uvec2(PCR_NO_RECT, face_axis);
     v_oposq = vec4(c.opos.xyz, 1.0) * (c.q * f);
 #ifdef PCR_EXACT_Z
     // (the triangle's plane worked out by its provoking vertex, from the placed corners: pcr_exact_z.h)
@@ -227,6 +237,7 @@ void main() {
     pcr_pass_record(); // (the fragment stage's fields: pcr_common.h)
 #endif
     uvec4 tri = tris[triangle];
+    face_axis = face_axis_of(vec3(mesh.q[tri.x * 4u].xyz), vec3(mesh.q[tri.y * 4u].xyz), vec3(mesh.q[tri.z * 4u].xyz));
 #ifdef SCN_ND_EMPTY
     // (the scene renderer's developers' bound, KF4_SCN_ND_EMPTY: the draws with no maths, every triangle off the target)
     gl_Position = vec4(2.0, 2.0, 0.5, 1.0 + float(tri.x & 1u) * 1.0e-7);
@@ -309,7 +320,7 @@ void main() {
     v_color = vec4(rgba);
     v_stq = stq;
     v_fog = float((w16 >> 4) & 0xFFu);
-    v_rect = uvec2(PCR_NO_RECT);
+    v_rect = uvec2(PCR_NO_RECT, face_axis);
     v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) * (p.q * f);
     if ((pc.flags & PCR_F_EXACT_Z) != 0u && !gone) {
         pcr_plane_of_draw(); // (exact Z: the plane pass's, pcr_exact_z.h)

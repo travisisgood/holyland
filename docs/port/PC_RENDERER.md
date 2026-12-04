@@ -226,8 +226,11 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   without it, 0.032 with a 64-colour palette at Pixel Size 1, 0.10 with 256 colours.
 - Surface-Stable mode's surface pixels (2026-12-03): the native draws pass each vertex's place in its model's own
   space (`v_oposq`; 0x280's in its bone's; the placed vertices keep it, `Placed::opos`). `pcr_prim.h` lays it on the
-  plane of the model's axes the surface faces most (Faultline's dominant-axis projection), in square cells of a power
-  of two of the model's units at least a pixel of Pixel Size on the screen (`SCN_CELL_SHIFT`, from
+  plane of the model's axes the triangle faces most (Faultline's dominant-axis projection; chosen once a triangle from
+  its corners in the vertex shader and carried in `v_rect.y`: a pixel's own derivatives flipped between two axes near
+  halfway, a speckle), in cells of a power of two of the model's units on each of the plane's axes, 1 to 2 pixels of
+  Pixel Size on the screen along each (Faultline's per-axis texels: square on the model, a slanted surface showed
+  long strips beside squares) (`SCN_CELL_SHIFT`, from
   `pcr_set_surface_cells`), and shades each pixel as the cell's centre is: its S, T, Q, colour and fog carried across
   the plane to it by their screen derivatives (they run straight on the screen, as the GS's do). Each cell one colour,
   its depth the pixel's own; the key is the cell. The retro stages then run at the picture's pixels: a cell's pixels

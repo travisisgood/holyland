@@ -759,11 +759,18 @@ void main() {
         vec3 opos = v_oposq.w > 0.0 ? v_oposq.xyz / v_oposq.w : vec3(0.0);
         vec3 pdx = dFdx(opos), pdy = dFdy(opos);
         vec3 facing = abs(cross(pdx, pdy));
-        bool by_x = facing.x >= facing.y && facing.x >= facing.z, by_y = !by_x && facing.y >= facing.z;
+        // (the triangle's own, from its corners, where its vertex shader gave it: v_rect.y of a native draw; else this
+        // pixel's)
+        uint axis = v_rect.x == PCR_NO_RECT && v_rect.y < 3u ? v_rect.y
+                    : facing.x >= facing.y && facing.x >= facing.z ? 0u
+                    : facing.y >= facing.z                         ? 1u
+                                                                   : 2u;
+        bool by_x = axis == 0u, by_y = axis == 1u;
         vec2 flat_at = by_x ? opos.yz : by_y ? opos.xz : opos.xy;
         vec2 flat_dx = by_x ? pdx.yz : by_y ? pdx.xz : pdx.xy, flat_dy = by_x ? pdy.yz : by_y ? pdy.xz : pdy.xy;
-        // (the model's units a pixel, the larger of the plane's two axes)
-        float across = max(length(vec2(flat_dx.x, flat_dy.x)), length(vec2(flat_dx.y, flat_dy.y)));
+        // (the model's units a pixel along each of the plane's two axes)
+        vec2 per_px = vec2(length(vec2(flat_dx.x, flat_dy.x)), length(vec2(flat_dx.y, flat_dy.y)));
+        float across = max(per_px.x, per_px.y);
         vec4 color_dx = dFdx(v_color_in), color_dy = dFdy(v_color_in);
         vec3 stq_dx = dFdx(v_stq_in), stq_dy = dFdy(v_stq_in);
         float fog_dx = dFdx(v_fog_in), fog_dy = dFdy(v_fog_in), cq_dx = dFdx(v_color_q_in), cq_dy = dFdy(v_color_q_in);
@@ -782,9 +789,13 @@ void main() {
         // carried across the plane to it, a straight line on the screen as the GS's are), so each cell is one colour:
         // pixels painted on the surface, as Faultline's world pixelation re-shades a cell from its anchor. Its depth
         // stays its own. The key is then the cell itself.
+        // (each of the plane's axes its own power of two, Faultline's per-axis texels: a cell is 1 to 2 times cell_px on
+        // the screen along each, so the cells look one size and near square from any angle; square on the model, a
+        // surface at a slant showed them as long strips beside squares)
         uint cell_px = (pc.factors >> SCN_CELL_SHIFT) & 0xFFu;
-        float model_level = clamp(ceil(log2(max(across * float(max(cell_px, 1u)), 1.0e-9))), -30.0, 30.0);
-        float size = exp2(model_level);
+        vec2 model_level = clamp(ceil(log2(max(per_px * float(max(cell_px, 1u)), vec2(1.0e-9)))), vec2(-30.0),
+                                 vec2(30.0));
+        vec2 size = exp2(model_level);
         vec2 cell = floor(flat_at / size);
         if (on_model && cell_px > 0u) {
             vec2 to_centre = (cell + 0.5) * size - flat_at;
@@ -802,10 +813,12 @@ void main() {
 #endif
         }
         uvec2 model_at = uvec2(ivec2(cell)) & 255u;
-        pcr_key = screen                          ? vec4(0.0)
-                  : on_model                      ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
-                  : (pc.flags & PCR_F_TME) != 0u  ? vec4(vec2(at) / 255.0, 1.0, 0.0)
-                                                  : vec4(0.0);
+        // (with surface pixels on, what has no model place, the GIF's 3D, goes to the screen's blocks: drawn as it is,
+        // its fine detail speckled among the cells)
+        pcr_key = screen                                       ? vec4(0.0)
+                  : on_model                                   ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
+                  : (pc.flags & PCR_F_TME) != 0u && cell_px == 0u ? vec4(vec2(at) / 255.0, 1.0, 0.0)
+                                                               : vec4(0.0);
     }
 #endif
 #ifndef PCR_EARLY
