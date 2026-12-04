@@ -31,6 +31,7 @@ struct ScreenVkRetro {
                                      // null: the screen's dither
     uint32_t palette_serial;         // changes when the palette does (never 0)
     float dither, gap, pattern, cell, levels; // screen_retro.frag's RetroConstants
+    float screen_block; // (with key: Surface-Stable, the stages at the picture's own pixels) the sky's and arm's blocks
 };
 
 // One picture's draw

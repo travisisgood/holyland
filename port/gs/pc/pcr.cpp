@@ -802,6 +802,7 @@ struct Settings {
         layer_z{GSN_LAYER_Z_PS2}, native_draw{GSN_NATIVE_DRAW_NATIVE}, font{GSN_FONT_SHARP};
     std::atomic<uint32_t> present_size{0}, present_sharpen{0};
     std::atomic<bool> surface_keys{false}; // (the retro look's surface keys: pcr_set_surface_keys)
+    std::atomic<uint32_t> surface_cells{0}; // (its surface pixels: pcr_set_surface_cells)
     // (the controller's buttons: set on the main thread, read at each vblank on the PC renderer's)
     mutable std::mutex glyphs_lock;
     GsnGlyphs glyphs{};
@@ -4371,6 +4372,14 @@ extern "C" void pcr_set_surface_keys(int on) {
 
 bool pcr::surface_keys_wanted() {
     return settings().surface_keys.load(std::memory_order_relaxed);
+}
+
+extern "C" void pcr_set_surface_cells(int px) {
+    settings().surface_cells.store(uint32_t(px > 0 ? px : 0), std::memory_order_relaxed);
+}
+
+uint32_t pcr::surface_cells_wanted() {
+    return settings().surface_cells.load(std::memory_order_relaxed);
 }
 
 extern "C" void pcr_set_present_scale(int width, int height, float sharpen) {

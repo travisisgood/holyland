@@ -34,13 +34,19 @@ layout(set = 1, binding = 11, r32f) uniform coherent image2DArray u_zstore;
 #if defined(PCR_EARLY) && !defined(PCR_EXACT_Z)
 layout(early_fragment_tests) in;
 #endif
-layout(location = 0) PCR_IN vec4 v_color;
-layout(location = 1) PCR_IN vec3 v_stq;
-layout(location = 2) PCR_IN float v_fog;
+// (as interpolated: v_color, v_stq, v_fog and v_color_q below are these, or in Surface-Stable mode's surface pixels
+// these at the surface cell's centre: pcr_surface_pixel)
+layout(location = 0) PCR_IN vec4 v_color_in;
+layout(location = 1) PCR_IN vec3 v_stq_in;
+layout(location = 2) PCR_IN float v_fog_in;
 layout(location = 3) flat in uvec2 v_rect; // (the 2D mode's smooth: pcr_prim.vert's a_rect)
 // v_color's divisor: Q for a native draw's whole triangle in a picture between (its colour given times Q:
 // whole_triangle.h, pcr_nd000.vert's draw_whole), else 0 (the colour as is)
-layout(location = 12) PCR_IN float v_color_q;
+layout(location = 12) PCR_IN float v_color_q_in;
+vec4 v_color;
+vec3 v_stq;
+float v_fog;
+float v_color_q;
 // (SCN_FUSE_280, the scene renderer's program 0x280 with its two passes as one draw: scn_build.cpp's fuse_280) the
 // sphere pass's S, T and Q (1) and its alpha, from pcr_nd280.vert; the texture's coordinates read through PCR_STQ, the
 // first pass's then the sphere's
@@ -717,6 +723,10 @@ void main() {
 #ifdef PCR_RECORDS
     pcr_take_record();
 #endif
+    v_color = v_color_in;
+    v_stq = v_stq_in;
+    v_fog = v_fog_in;
+    v_color_q = v_color_q_in;
 #ifdef SCN_FIRST_DRAW
     // (drawn only where this triangle was the first drawn: the pixel the GS's DATE lets it draw)
     if (texelFetch(u_first, ivec2(gl_FragCoord.xy), 0).r != float(pc.record + uint(gl_PrimitiveID)) * (1.0 / 16777216.0)) {
@@ -744,9 +754,7 @@ void main() {
     {
         // The model's own surface (a native draw's): the place on it at this pixel (v_oposq), laid flat on the plane of
         // the model's axes it faces most (one of the six: Faultline's dominant-axis projection), in square cells of a
-        // power of two of the model's units about a pixel a side (by the place's change across a pixel, the larger of
-        // the plane's two axes: the cells the same size both ways, as wide as the surface is seen at its slant). So the
-        // cells keep one size and lie square on the walls, floors and models, whatever their textures' mapping.
+        // power of two of the model's units (the cells the same size both ways, whatever the textures' mapping).
         // (the derivatives outside the branches: a run's pixels may be of records that differ)
         vec3 opos = v_oposq.w > 0.0 ? v_oposq.xyz / v_oposq.w : vec3(0.0);
         vec3 pdx = dFdx(opos), pdy = dFdy(opos);
@@ -754,26 +762,50 @@ void main() {
         bool by_x = facing.x >= facing.y && facing.x >= facing.z, by_y = !by_x && facing.y >= facing.z;
         vec2 flat_at = by_x ? opos.yz : by_y ? opos.xz : opos.xy;
         vec2 flat_dx = by_x ? pdx.yz : by_y ? pdx.xz : pdx.xy, flat_dy = by_x ? pdy.yz : by_y ? pdy.xz : pdy.xy;
+        // (the model's units a pixel, the larger of the plane's two axes)
         float across = max(length(vec2(flat_dx.x, flat_dy.x)), length(vec2(flat_dx.y, flat_dy.y)));
-        float model_level = clamp(ceil(log2(max(across, 1.0e-6))), -20.0, 20.0);
-        uvec2 model_at = uvec2(ivec2(floor(flat_at * exp2(-model_level)))) & 255u;
-        // (else, the GIF's 3D: the texture's texels, as before)
+        vec4 color_dx = dFdx(v_color_in), color_dy = dFdy(v_color_in);
+        vec3 stq_dx = dFdx(v_stq_in), stq_dy = dFdy(v_stq_in);
+        float fog_dx = dFdx(v_fog_in), fog_dy = dFdy(v_fog_in), cq_dx = dFdx(v_color_q_in), cq_dy = dFdy(v_color_q_in);
+        // (else, the GIF's 3D: the texture's texels, each of its axes its own level)
         vec2 uv = texture_uv();
         vec2 kdx = dFdx(uv), kdy = dFdy(uv);
-        // (the cell: a power of two of texels, or of a texel's halves, about one pixel a side, 1 to 2 of them: the
-        // texel's level that fits the pixel, so the cells keep their size on the screen near or far, pinned to the
-        // texture; the retro pass makes them a block's size)
-        // (each of the texture's axes its own level, Faultline's per-axis texels: on a floor seen at a slant the texels
-        // are long one way and thin the other, and one level for both made cells far under a pixel the thin way, which
-        // the blocks sampled into lines)
         vec2 texels = max(vec2(length(vec2(kdx.x, kdy.x)), length(vec2(kdx.y, kdy.y))), vec2(1.0 / 1024.0));
         vec2 level = clamp(ceil(log2(texels)), vec2(-8.0), vec2(8.0));
         uvec2 at = uvec2(ivec2(floor(uv * exp2(-level)))) & 255u;
+
         const bool screen = (pc.factors & SCN_SCREEN_KEY) != 0u;
-        pcr_key = screen                       ? vec4(0.0)
-                  : v_oposq.w > 0.0 && across > 0.0 ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
-                  : (pc.flags & PCR_F_TME) != 0u    ? vec4(vec2(at) / 255.0, 1.0, 0.0)
-                                                    : vec4(0.0);
+        const bool on_model = !screen && v_oposq.w > 0.0 && across > 0.0;
+        // Surface-Stable mode's surface pixels (pc.factors' SCN_CELL_SHIFT: a cell's least size in picture pixels; 0:
+        // none): a cell at least that many pixels a side on the screen (1 to 2 times it, by powers of two), and this
+        // pixel shaded as the cell's centre is, its texture's coordinates, colour and fog there (the interpolated values
+        // carried across the plane to it, a straight line on the screen as the GS's are), so each cell is one colour:
+        // pixels painted on the surface, as Faultline's world pixelation re-shades a cell from its anchor. Its depth
+        // stays its own. The key is then the cell itself.
+        uint cell_px = (pc.factors >> SCN_CELL_SHIFT) & 0xFFu;
+        float model_level = clamp(ceil(log2(max(across * float(max(cell_px, 1u)), 1.0e-9))), -30.0, 30.0);
+        float size = exp2(model_level);
+        vec2 cell = floor(flat_at / size);
+        if (on_model && cell_px > 0u) {
+            vec2 to_centre = (cell + 0.5) * size - flat_at;
+            mat2 per_pixel = mat2(flat_dx, flat_dy); // (the plane's change for a pixel across, and down)
+            float det = determinant(per_pixel);
+            vec2 d = abs(det) > 1.0e-20 ? inverse(per_pixel) * to_centre : vec2(0.0);
+            d = clamp(d, vec2(-float(cell_px) * 2.0), vec2(float(cell_px) * 2.0));
+            v_color = v_color_in + color_dx * d.x + color_dy * d.y;
+            v_stq = v_stq_in + stq_dx * d.x + stq_dy * d.y;
+            v_fog = v_fog_in + fog_dx * d.x + fog_dy * d.y;
+            v_color_q = v_color_q_in + cq_dx * d.x + cq_dy * d.y;
+            v_color = max(v_color, vec4(0.0));
+#ifdef SCN_FUSE_280
+            pcr_stq = v_stq;
+#endif
+        }
+        uvec2 model_at = uvec2(ivec2(cell)) & 255u;
+        pcr_key = screen                          ? vec4(0.0)
+                  : on_model                      ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
+                  : (pc.flags & PCR_F_TME) != 0u  ? vec4(vec2(at) / 255.0, 1.0, 0.0)
+                                                  : vec4(0.0);
     }
 #endif
 #ifndef PCR_EARLY

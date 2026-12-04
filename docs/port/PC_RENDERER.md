@@ -224,6 +224,16 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   changes; the shader searches all of them (no lookup table).
 - Cost (RTX 4090, 1593 x 896 window, 2x widescreen, `KF4_PRESENT_TIME=1`): the presenter's 0.011 ms a picture
   without it, 0.032 with a 64-colour palette at Pixel Size 1, 0.10 with 256 colours.
+- Surface-Stable mode's surface pixels (2026-12-03): the native draws pass each vertex's place in its model's own
+  space (`v_oposq`; 0x280's in its bone's; the placed vertices keep it, `Placed::opos`). `pcr_prim.h` lays it on the
+  plane of the model's axes the surface faces most (Faultline's dominant-axis projection), in square cells of a power
+  of two of the model's units at least a pixel of Pixel Size on the screen (`SCN_CELL_SHIFT`, from
+  `pcr_set_surface_cells`), and shades each pixel as the cell's centre is: its S, T, Q, colour and fog carried across
+  the plane to it by their screen derivatives (they run straight on the screen, as the GS's do). Each cell one colour,
+  its depth the pixel's own; the key is the cell. The retro stages then run at the picture's pixels: a cell's pixels
+  pass as drawn and take its threshold, the sky and the held arm (no key) are averaged into blocks of Pixel Size
+  (`screen_block`). A turn of 9 pixels moved the cells with the wall, the same cells (KF4_RETRO_KEYS=2 shows the
+  thresholds). The GIF's 3D (the near cut's pieces) has no model place: its texture's cells, not shaded so.
 - The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a
   step of the palette's (`PortRetroPalette::spread`, the median of each colour's distance to its nearest) times
   Dither, then the nearest colour. It was Faultline's pair (the nearest and the next nearest, the mix between): in a

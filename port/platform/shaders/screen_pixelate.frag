@@ -4,6 +4,9 @@
 // palette and the dither are the next stage's (screen_retro.frag), so each is its own and they layer, as Faultline's
 // pixelate pass and its palette pass are.
 layout(set = 0, binding = 0) uniform sampler2D picture;
+// (Surface-Stable: the stages at the picture's own pixels) the surface keys: where one is (b), the renderer drew the
+// models' surfaces in their own pixels already; elsewhere (the sky, the held arm) pixels of retro.screen_block here
+layout(set = 0, binding = 2) uniform sampler2D surface_key;
 layout(push_constant) uniform RetroConstants {
     vec2 block;    // the picture's texels a block, across and down
     float count;   // the palette's colours; 0: none
@@ -14,6 +17,7 @@ layout(push_constant) uniform RetroConstants {
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
     float keyed;   // 1: surface_key is the picture's
     float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
+    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size
 } retro;
 
 layout(location = 0) out vec4 out_color;
@@ -27,21 +31,32 @@ vec3 to_display(vec3 c) {
 }
 
 // The block's colour: its picture texels averaged in linear light (up to 4 x 4 of them, spread over it)
-vec3 block_colour(ivec2 b) {
-    ivec2 size = textureSize(picture, 0);
-    vec2 origin = vec2(b) * retro.block;
-    ivec2 taps = ivec2(clamp(ceil(retro.block), vec2(1.0), vec2(4.0)));
-    vec2 step = retro.block / vec2(taps);
+// The average of the picture's texels in the rectangle at origin, size across and down, in linear light (up to 4 x 4 of
+// them, spread over it)
+vec3 average(vec2 origin, vec2 size) {
+    ivec2 bounds = textureSize(picture, 0);
+    ivec2 taps = ivec2(clamp(ceil(size), vec2(1.0), vec2(4.0)));
+    vec2 step = size / vec2(taps);
     vec3 sum = vec3(0.0);
     for (int y = 0; y < taps.y; y++) {
         for (int x = 0; x < taps.x; x++) {
             ivec2 t = ivec2(floor(origin + (vec2(x, y) + 0.5) * step));
-            sum += to_linear(texelFetch(picture, clamp(t, ivec2(0), size - 1), 0).rgb);
+            sum += to_linear(texelFetch(picture, clamp(t, ivec2(0), bounds - 1), 0).rgb);
         }
     }
     return sum / float(taps.x * taps.y);
 }
 
 void main() {
-    out_color = vec4(to_display(block_colour(ivec2(gl_FragCoord.xy))), 1.0);
+    ivec2 b = ivec2(gl_FragCoord.xy);
+    if (retro.keyed > 0.5) {
+        if (texelFetch(surface_key, b, 0).b > 0.5) {
+            out_color = vec4(texelFetch(picture, b, 0).rgb, 1.0);
+            return;
+        }
+        vec2 size = vec2(max(retro.screen_block, 1.0));
+        out_color = vec4(to_display(average(floor(vec2(b) / size) * size, size)), 1.0);
+        return;
+    }
+    out_color = vec4(to_display(average(vec2(b) * retro.block, retro.block)), 1.0);
 }

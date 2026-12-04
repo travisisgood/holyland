@@ -22,6 +22,7 @@ layout(push_constant) uniform RetroConstants {
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
     float keyed;   // 1: Surface-Stable, surface_key the picture's (2: the keys shown, KF4_RETRO_KEYS)
     float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
+    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size
 } retro;
 
 layout(location = 0) out vec4 out_color;
@@ -145,14 +146,16 @@ float dither_pattern01(ivec2 c, int pattern) {
 float threshold_at(ivec2 b) {
     int cell = max(int(retro.cell), 1);
     if (retro.keyed > 0.5) {
+        // (Surface-Stable: this pass at the picture's own pixels. A model's surface: its cell, the pixel the renderer
+        // drew there (pcr_prim.h's surface pixels), Dither Size of them to a step of the pattern; elsewhere the
+        // screen's pixels of retro.screen_block)
         vec2 key_size = vec2(textureSize(surface_key, 0)), size = vec2(textureSize(picture, 0));
         ivec2 at_key = clamp(ivec2((vec2(b) + 0.5) * key_size / size), ivec2(0), ivec2(key_size) - 1);
         vec4 k = texelFetch(surface_key, at_key, 0);
         if (k.b > 0.5) {
-            float picture_pixels = max(key_size.x / size.x, key_size.y / size.y) * float(cell);
-            int shift = int(clamp(floor(log2(max(picture_pixels, 1.0)) + 0.01), 0.0, 4.0));
-            return dither_pattern01(ivec2(round(k.rg * 255.0)) >> shift, int(retro.pattern));
+            return dither_pattern01(ivec2(round(k.rg * 255.0)) / cell, int(retro.pattern));
         }
+        return dither_pattern01(ivec2(floor(vec2(b) / max(retro.screen_block, 1.0))) / cell, int(retro.pattern));
     }
     return dither_pattern01(b / cell, int(retro.pattern));
 }

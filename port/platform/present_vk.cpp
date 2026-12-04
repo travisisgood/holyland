@@ -939,6 +939,14 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h, int window_w, int window_
     r.palette = &palette;
     r.palette_serial = serial;
     r.key = port_settings.retro_surface ? VkImageView(key_view) : VK_NULL_HANDLE;
+    if (r.key != VK_NULL_HANDLE) {
+        // (Surface-Stable: the models' surfaces drawn in their own pixels by the renderer, each a colour; the stages
+        // work at the picture's own pixels, the sky and the arm in blocks of Pixel Size there)
+        r.screen_block = pixel == 0 ? 1.0f : float(scale_y * pixel);
+        r.blocks_w = picture_w;
+        r.blocks_h = picture_h;
+        r.block_w = r.block_h = 1.0f;
+    }
     r.dither = float(std::clamp(port_settings.retro_dither, 0, 100)) / 100.0f;
     r.gap = float(std::clamp(port_settings.retro_gap, 0, 200)) / 1000.0f;
     r.pattern = float(std::clamp(port_settings.retro_pattern, 0, PORT_RETRO_PATTERNS - 1));
@@ -1917,6 +1925,11 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
     const bool retro = screen_vk_up() && port_settings.retro != 0;
     gsr_set_surface_keys(retro && port_settings.retro_surface); // (the scene renderer's keys for the pictures to come)
+    // (and its surface pixels: a cell at least a pixel of Pixel Size, in the picture's pixels)
+    gsr_set_surface_cells(retro && port_settings.retro_surface
+                              ? std::max(port_gs_native_scale(), 1) * std::max(port_settings.retro_pixel - 1, 0) +
+                                    (port_settings.retro_pixel <= 1 ? 1 : 0)
+                              : 0);
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();

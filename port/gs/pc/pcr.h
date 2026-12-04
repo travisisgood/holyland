@@ -94,6 +94,8 @@ void pcr_set_present_scale(int width, int height, float sharpen);
 /* The retro look's surface keys (port/include/port/retro.h): the scene renderer draws them and hands them over with
    each picture (GsnScanout's key_view) */
 void pcr_set_surface_keys(int on);
+/* ... and its surface pixels: a cell's least size in the picture's pixels, 0 none */
+void pcr_set_surface_cells(int px);
 int pcr_display_rect(const uint64_t *privileged, GsnRect *rect);
 void pcr_read_rect(const GsnRect *rect, uint32_t *rgba);
 

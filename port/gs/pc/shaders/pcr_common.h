@@ -189,6 +189,9 @@ void pcr_take_record() {
 // (the scene's draws, pc.factors) the sky's or the held arm's: its surface key none, the retro look's screen dither
 // there (pcr_prim.h's o_key)
 #define SCN_SCREEN_KEY 0x2u
+// (the scene's draws, pc.factors' bits 8-15) Surface-Stable mode's surface pixels: a cell's least size in picture pixels,
+// 0 none (pcr_prim.h's surface pixels; scn_draw.cpp's Drawer::set_cells)
+#define SCN_CELL_SHIFT 8u
 
 #define PCR_NO_WALK_CLUT 0xFFFFFFFFu
 
