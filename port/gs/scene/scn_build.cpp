@@ -5792,9 +5792,11 @@ private:
     // left out, so that its time with them gone is the most drawing both passes as one could save
     const bool no_sphere_ = getenv("KF4_SCN_NO_SPHERE") && strcmp(getenv("KF4_SCN_NO_SPHERE"), "0") != 0;
     const bool sphere_census_ = getenv("KF4_SCN_SPHERE_CENSUS") && strcmp(getenv("KF4_SCN_SPHERE_CENSUS"), "0") != 0;
-    // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280): off by default until the owner has
-    // judged its pictures (scene-renderer-design.md, decision 2); needs the scene's records
-    const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
+    // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280); needs the scene's records. On by
+    // default since 2026-12-04: with exact Z the sphere pass's decal depth settled under it (settle_run) cost 1.2 ms a
+    // picture of 3.1 at a villager in map 004 at 4x, fused 0.17 (the shine's blend a level off the two passes' at most,
+    // scene-slice3-results.md). KF4_SCN_FUSE_280=0: two passes, as before
+    const bool fuse_on_ = !(getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") == 0);
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
     struct Fuse {

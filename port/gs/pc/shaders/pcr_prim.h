@@ -52,6 +52,9 @@ float v_color_q;
 // first pass's then the sphere's
 #ifdef SCN_FUSE_280
 layout(location = 5) PCR_IN vec4 v_sphere;
+// (the retro look's surface pixels) the sphere's S, T, Q and alpha where the first pass is shaded: the cell's centre
+// (pcr_prim.h's PCR_KEY), as its own pass's would be; else v_sphere
+vec4 pcr_sphere_at;
 vec3 pcr_stq;
 #define PCR_STQ pcr_stq
 #else
@@ -747,6 +750,7 @@ void main() {
     }
 #ifdef SCN_FUSE_280
     pcr_stq = v_stq;
+    pcr_sphere_at = v_sphere;
 #endif
     if (wants_uv_change()) {
         vec2 uv = texture_uv();
@@ -778,6 +782,9 @@ void main() {
         vec3 stq_dx = dFdx(v_stq_in), stq_dy = dFdy(v_stq_in);
         float fog_dx = dFdx(v_fog_in), fog_dy = dFdy(v_fog_in), cq_dx = dFdx(v_color_q_in), cq_dy = dFdy(v_color_q_in);
         vec2 bary_dx = dFdx(v_bary), bary_dy = dFdy(v_bary);
+#ifdef SCN_FUSE_280
+        vec4 sphere_dx = dFdx(v_sphere), sphere_dy = dFdy(v_sphere);
+#endif
         // (else, the GIF's 3D: the texture's texels, each of its axes its own level)
         vec2 uv = texture_uv();
         vec2 kdx = dFdx(uv), kdy = dFdy(uv);
@@ -871,6 +878,10 @@ void main() {
             v_color = max(v_color, vec4(0.0));
 #ifdef SCN_FUSE_280
             pcr_stq = v_stq;
+            // (the sphere pass's too, as its own pass shades its cell: its coordinates at the centre, its alpha as the
+            // colour's)
+            pcr_sphere_at = vec4(v_sphere.xyz + sphere_dx.xyz * d.x + sphere_dy.xyz * d.y,
+                                 max(v_sphere.w + sphere_dx.w * dc.x + sphere_dy.w * dc.y, 0.0));
 #endif
         }
         uvec2 model_at = uvec2(ivec2(cell)) & 255u;
@@ -915,7 +926,8 @@ void main() {
         uv_dx = dFdx(uv);
         uv_dy = dFdy(uv);
     }
-    uvec4 vs = uvec4(255u, 255u, 255u, uint(v_sphere.w + 0.001));
+    pcr_stq = pcr_sphere_at.xyz; // (the derivatives the pixel's own, the place the cell's: as the first pass's)
+    uvec4 vs = uvec4(255u, 255u, 255u, uint(pcr_sphere_at.w + 0.001));
     c = vs;
     PCR_TEXTURE_AND_FOG(c, vs)
     uint spass = (pc.flags >> PCR_F_PASS_SHIFT) & 3u;

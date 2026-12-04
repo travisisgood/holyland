@@ -22,6 +22,30 @@ native draw on), `--frame-rate 240`, `KF4_PRESENT_SIM=240`, `tests/newgame.pad` 
 **Note:** `fast` (the owner's `settings.json`) is still the native GS's path; the PC renderer runs only as `pc`
 until step 7 switches `fast` to it.
 
+## 2026-12-04: 0x280's two passes fused by default (the scene renderer at Depth High)
+
+At a villager in map 004 (Travis's quick save, his settings: 4x, SMAA T2x, Retro Look, Depth High), headless at
+240 on an RTX 4090, the GPU took 3.1-3.4 ms a picture; 0x280's draws 1.3 of it with only the villager in view. By
+the scene renderer's switches (`KF4_GPU_DETAIL=1`, one run each):
+
+| | 0x000 | 0x280 | a picture |
+|---|---|---|---|
+| High (as it was) | 1.46 | 1.28 | 3.12 |
+| decals unsettled (`KF4_SCN_SETTLE=0`) | 1.23 | 0.08 | 1.78 |
+| settled where nearer (`=nearer`, Depth Medium) | 1.32 | 0.92 | 2.68 |
+| no sphere pass (`KF4_SCN_NO_SPHERE=1`, the bound) | 1.63 | 0.07 | 2.19 |
+| fused (`KF4_SCN_FUSE_280=1`) | 1.50 | 0.17 | 2.14 |
+| Depth Low (the GPU's depth) | 1.07 | 0.07 | 1.59 |
+
+The cost was the sphere passes' decal depth settled under them (settle_run), not their pixels. Fusing (slice 3d,
+scene-slice3-results.md) is now on by default (`KF4_SCN_FUSE_280=0`: two passes); its shine's blend is the GS's
+integer one, a level from the two passes' at most, and Retro Look's surface cells now carry the sphere's coordinates
+to the cell's centre as well (`pcr_sphere_at`). At the villager, Retro Look on: 3.38 ms a picture two passes, 2.38
+fused; 16 creature views' pictures by eye the same (at most 67 a channel, a handful of pixels).
+
+A GPU shared with another uncapped game (another session's FaultLine QA run) halves the rate whatever this costs:
+check for it before measuring (2026-12-04, the drops to 120 at map 000 were that).
+
 ## Measured again after the pump (2026-11-06): what each picture waits on
 
 At 305b216a (the pump), 009 at 240 made 148-154 pictures a second (lowest seconds 127-132), with both pc threads
