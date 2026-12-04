@@ -969,7 +969,7 @@ index 5fed52f43a02121c69e6429e409a764a4d7d3b37..e687429b4534d3bc41747b303286fcd8
  /* item_name_defs[ITEM_COUNT]: param/item_nam.prm, 0x40 bytes per item, starting with its name. worn_name_defs is
     the run of them from ITEM_WORN_FIRST on (the items Attack_WearWornItem reads). */
 diff --git a/src/game/player/player_collision.c b/src/game/player/player_collision.c
-index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce513827e330061 100644
+index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..03f79b304b50051d8dcce938d70ff8d525a92a65 100644
 --- a/src/game/player/player_collision.c
 +++ b/src/game/player/player_collision.c
 @@ -4,6 +4,8 @@
@@ -993,7 +993,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
  void Player_FlashDamage(void);
  
  extern PlayerState player_state;
-@@ -44,6 +46,385 @@ extern u32 frame_counter;
+@@ -44,6 +46,394 @@ extern u32 frame_counter;
  extern u8 spell_levels[6][5];
  extern FxTableEntry fx_table[];
  
@@ -1019,13 +1019,13 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
 +    return Collision_FindFloorBelow(100000.0f, &point) ? COLLISION_RESULT->point[1] : y;
 +}
 +
-+/* whether past a wall (from its point `at` on along `way`) there is a floor between 20 over the feet and 5 over
++/* whether past a wall (from its point `at` on along `way`) there is a floor between 75 over the feet (a step the game climbs) and 5 over
 +   the floor under him, to land on */
 +static s32 ledge_past(f32 *at, f32 way_x, f32 way_z, f32 feet_y, f32 base_y) {
 +    Vector4 probe;
 +
 +    probe.x = at[0] + way_x * JUMP_LEDGE_PAST;
-+    probe.y = feet_y - 20.0f;
++    probe.y = feet_y - 75.0f; /* (the floor's search reaches 75 over his feet: a step the game climbs) */
 +    probe.z = at[2] + way_z * JUMP_LEDGE_PAST;
 +    probe.w = 1.0f;
 +    return Collision_FindFloorBelow(base_y - 5.0f - probe.y, &probe);
@@ -1035,6 +1035,14 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
 +   then above the floor under him by the step's height, like a jump's, but the step is his to climb */
 +static s32 Player_SteppingUp(void) {
 +    return ((s32)(player_state.status_bits >> 33) & 1) || ((s32)(player_previous.status_bits >> 33) & 1);
++}
++
++/* PC: whether he was off the ground at the last frame's end: what the jump's wall checks are for. On the ground they
++   misjudged: under a stair a floor further down (a room below) made his feet look high over "the floor under him",
++   as in a jump, and the stair's next riser was a wall to keep him behind (2026-12-04, map 000's stairs) */
++static s32 Player_OffTheGround(void) {
++    /* (the last frame's: this frame's bit 34 is set as each frame begins, and cleared only once a floor is found) */
++    return (s32)(player_previous.status_bits >> 34) & 1;
 +}
 +
 +static void Player_KeepJumpBehindWalls(Vector4 *at) {
@@ -1057,7 +1065,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
 +    f32 length;
 +    f32 in;
 +
-+    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp()) {
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp() || !Player_OffTheGround()) {
 +        return;
 +    }
 +    launch_y = floor_under(at->x, at->y, at->z);
@@ -1148,7 +1156,8 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
 +    s32 strips_left;
 +    s32 points_left;
 +
-+    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp()) {
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp() ||
++        (!Player_OffTheGround() && player_previous.floor_map_object == 0)) {
 +        return;
 +    }
 +    way.x = player_state.position.x - player_previous.position.x;
@@ -1379,7 +1388,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
  /* Tests the player against the collision meshes of the records around him: what he touches, the walls that
     push him back, the water surface he is in and the floor he stands on. Returns TRUE when a floor was found. */
  int Player_CollideWithMap(void) {
-@@ -77,7 +458,7 @@ int Player_CollideWithMap(void) {
+@@ -77,7 +467,7 @@ int Player_CollideWithMap(void) {
      if (step_bit) {
          if (player_state.step_remainder <= player_state.step_per_frame) {
              player_state.position.y -= player_state.step_remainder;
@@ -1388,7 +1397,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
              player_state.step_per_frame = 0.0f;
              player_state.step_remainder = 0.0f;
          } else {
-@@ -85,6 +466,10 @@ int Player_CollideWithMap(void) {
+@@ -85,6 +475,10 @@ int Player_CollideWithMap(void) {
              player_state.position.y -= player_state.step_per_frame;
          }
      }
@@ -1399,7 +1408,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
      floor_height = D_00446968[0];
      Vector_Copy(wall_point, &player_state.position);
      found = FALSE;
-@@ -120,12 +505,12 @@ int Player_CollideWithMap(void) {
+@@ -120,12 +514,12 @@ int Player_CollideWithMap(void) {
                  ((void (*)(void *))Collision_TransformMeshPoints)(model); // match: called as if it returned nothing
                  if (player_state.ground_effect_active == 0) {
                      strips_left = mesh->hazard_strip_count;
@@ -1414,7 +1423,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                                            &player_state.position);
                              if (COLLISION_RESULT->hit != 0 && player_state.position.y - 230.0f <= COLLISION_RESULT->point[1]
                                  && COLLISION_RESULT->point[1] <= player_state.position.y) {
-@@ -143,13 +528,13 @@ int Player_CollideWithMap(void) {
+@@ -143,13 +537,13 @@ int Player_CollideWithMap(void) {
                      }
                  }
                  strips_left = mesh->wall_strip_count;
@@ -1431,7 +1440,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->wall_point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -165,22 +550,22 @@ int Player_CollideWithMap(void) {
+@@ -165,22 +559,22 @@ int Player_CollideWithMap(void) {
                  }
                  if (map == 0) {
                      strips_left = mesh->water_strip_count;
@@ -1459,7 +1468,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                                  }
                              }
                              strip_point++;
-@@ -196,12 +581,12 @@ int Player_CollideWithMap(void) {
+@@ -196,12 +590,12 @@ int Player_CollideWithMap(void) {
                      continue;
                  }
                  strips_left = mesh->floor_strip_count;
@@ -1474,7 +1483,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                                        &COLLISION_SCRATCH->point, reach);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < floor_height) {
                              found = TRUE;
-@@ -226,7 +611,7 @@ int Player_CollideWithMap(void) {
+@@ -226,7 +620,7 @@ int Player_CollideWithMap(void) {
              if (drop < 16.666666f) {
                  player_state.position.y = floor_height;
              } else {
@@ -1483,7 +1492,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                  player_state.step_per_frame = 16.666666f;
                  player_state.position.y -= 16.666666f;
                  player_state.step_remainder = drop - 16.666666f + 5.0f;
-@@ -239,15 +624,15 @@ int Player_CollideWithMap(void) {
+@@ -239,15 +633,15 @@ int Player_CollideWithMap(void) {
          }
      }
      if (((s32)(player_state.status_bits >> 33) & 1) || found) {
@@ -1502,7 +1511,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
      }
      if (player_state.ground_effect_active == 0) {
          player_state.ground_effect_frames = 0;
-@@ -295,16 +680,16 @@ void Player_PushOutOfWalls(void) {
+@@ -295,16 +689,16 @@ void Player_PushOutOfWalls(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1524,7 +1533,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -323,6 +708,7 @@ void Player_PushOutOfWalls(void) {
+@@ -323,6 +717,7 @@ void Player_PushOutOfWalls(void) {
      }
      player_state.position.x = point->x;
      player_state.position.z = point->z;
@@ -1532,7 +1541,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
  }
  
  /* Finds the floor triangle under the player (the highest one within 10 below his feet; y grows downward) in
-@@ -360,15 +746,15 @@ void Player_FindFloorMaterial(void) {
+@@ -360,15 +755,15 @@ void Player_FindFloorMaterial(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1552,7 +1561,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                                        &COLLISION_SCRATCH->point, 10.0f);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < lowest) {
                              lowest = COLLISION_RESULT->point[1];
-@@ -459,7 +845,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -459,7 +854,7 @@ void Player_CollideWithEntities(int climb) {
                  }
                  player_state.position.y = top;
                  stepped = TRUE;
@@ -1561,7 +1570,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
              }
          }
          player_state.position.y -= 1.0f;
-@@ -470,10 +856,10 @@ void Player_CollideWithEntities(int climb) {
+@@ -470,10 +865,10 @@ void Player_CollideWithEntities(int climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1574,7 +1583,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
          }
      }
      for (entity = active_entities_head; entity != NULL; entity = entity->next) {
-@@ -504,7 +890,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -504,7 +899,7 @@ void Player_CollideWithEntities(int climb) {
                  if (entity->spawn_info->type_id == 0x9B && i != 3) {
                      continue;
                  }
@@ -1583,7 +1592,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
                  Vector_Copy(position, point);
                  if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                      radius = body->radius * ENTITY_MODEL(entity)->scale_x;
-@@ -536,6 +922,59 @@ void Player_CollideWithEntities(int climb) {
+@@ -536,6 +931,59 @@ void Player_CollideWithEntities(int climb) {
     higher, so a low object is stepped onto; a step higher than 16.67 is taken over several frames
     (status bit 33). An object touched for the first time starts the timed flag its definition
     names. */
@@ -1643,7 +1652,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce51382
  void Player_CollideWithMapObjects(s32 climb) {
      f32 old_position[4];
      s32 hit = FALSE;
-@@ -563,15 +1002,16 @@ void Player_CollideWithMapObjects(s32 climb) {
+@@ -563,15 +1011,16 @@ void Player_CollideWithMapObjects(s32 climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
