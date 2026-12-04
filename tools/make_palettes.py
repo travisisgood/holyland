@@ -172,6 +172,9 @@ OLD_GAMES = [
     ("starcraft", "StarCraft"), ("supermetroid", "Super Metroid"), ("sotn", "Symphony of the Night"),
     ("warcraft2", "Warcraft II"), ("wolf3d", "Wolfenstein 3D"), ("xcom", "X-COM"),
     ("aap64", "AAP"), ("dark64", "Dark"), ("earth64", "Earth"), ("muted64", "Muted"),
+    # the standard ones, familiar to anyone who would sooner pick one than make their own
+    ("vga256", "VGA"), ("websafe216", "Web-Safe"), ("atari2600", "Atari 2600"), ("plus4", "Commodore Plus/4"),
+    ("grey64", "Greyscale"),
 ]
 
 
