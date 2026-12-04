@@ -905,7 +905,7 @@ void Drawer::prepare_placing(const Scene &scene) {
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     p.jobs = device_.create_buffer(info, jobs.data());
     info.domain = BufferDomain::Device;
-    info.size = VkDeviceSize(vertices) * 96; // (scn_placed.h's Placed)
+    info.size = VkDeviceSize(vertices) * 112; // (scn_placed.h's Placed)
     p.placed = p.jobs ? device_.create_buffer(info, nullptr) : BufferHandle();
     if (!p.jobs || !p.placed) {
         p.jobs.reset();

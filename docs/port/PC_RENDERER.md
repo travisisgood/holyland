@@ -255,8 +255,10 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   sixteenths of the world's, 4): a creature's draws (program 0x280, `SCN_CREATURE`) are in its bones' units, about
   twice the world's on the screen at the same size; a quarter of it keeps their detail. A creature's triangle whose corners
   are of both of its draw's bones (a joint's, `vertex_set`; the placed vertices carry it in `opos.w`) has no model place:
-  each corner is in its own bone's space, and its cells came out long stripes (2026-12-04, a villager's skirt). It
-  takes the screen's blocks, as the effects do (`pcr_nd280.vert`'s `mixed_bones`).
+  each corner is in its own bone's space, and its cells came out long stripes (2026-12-04, a villager's skirt). Its
+  corners are all put in bone 0's space (`opos_in_set0`: the corner's own matrix, then bone 0's undone; the placed
+  vertices' `opos0`), cells on the model that stretch only as the joint bends (`pcr_nd280.vert`'s `mixed_bones`). The
+  screen's blocks, tried first, showed the screen's dither on the model.
 - The sky gets the screen's dither in Surface-Stable mode too, however a map marks its sky records: what is 30,000
   units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's,
   in pixels as the world's look (one World Cell Size at 1,024 units on the screen, never under Pixel Size), the held

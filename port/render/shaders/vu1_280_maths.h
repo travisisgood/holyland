@@ -184,6 +184,18 @@ int vertex_set(uint slot) {
     return (uint(mesh.q[slot * 4u + 2u].w) & 0xFFFFu) != 0u ? 1 : 0;
 }
 
+// (the retro look's surface pixels) a vertex's place in vertex set 0's bone's space: its own set's matrix, then set 0's
+// undone (the view and projection the two share cancel). A joint's triangle, its corners of both bones, is laid in
+// cells on this one space: each bone's own put its corners in two spaces, no place on the model (stripes)
+vec3 opos_in_set0(uint slot, int s) {
+    vec3 own = qf(slot, 0u).xyz;
+    if (s == 0) {
+        return own;
+    }
+    vec4 seen = inverse(d.vertex[0]) * (d.vertex[1] * vec4(own, 1.0));
+    return abs(seen.w) > 1.0e-20 ? seen.xyz / seen.w : own;
+}
+
 // (a fast turn: pcr_nd280.vert's whole triangles, whole_triangle.h) A vertex at a picture between's time, from VU1's
 // own place times w
 Whole whole_place(uint slot) {

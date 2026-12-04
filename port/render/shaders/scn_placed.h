@@ -26,6 +26,7 @@ struct Placed {
     uint pad1;
     vec4 opos;    // (the retro look's surface keys) the vertex's place in its model's (0x280: its bone's) own space;
                   // w: 0x280's vertex set (its bone, 0 or 1), 0x000's 1
+    vec4 opos0;   // (0x280) the same place in vertex set 0's bone's space (a joint's triangle shares it); 0x000's opos
 };
 
 // VU1's Z before FTOI4 (zf) less the GS's whole Z of it (z), 0 to 1 (pcr_exact_z.h's pcr_frame_zfrac)
