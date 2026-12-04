@@ -242,7 +242,11 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   away, the middle of a room's view in his saves, whose depths run 400 to 2,200; the projection is 512 a unit at 1
   away), the map's on the world's axes and in its units (`Vu1 Draw::model`), a creature's in its bone's. From the
   distance a cell is under a pixel of Pixel Size, cells double in rings, by radial distance (turning moves no ring),
-  each cell deciding by its nearest corner, coarsest first, so they nest. The records carry the world size and the
+  each cell deciding by its nearest corner, coarsest first, so they nest. The corner's depth is the eye's depth
+  carried across the cells' plane (it runs straight across a flat surface: one change for the whole triangle);
+  carried through the screen, it came out a little different pixel to pixel and picture to picture, and at a band's
+  edge cells flickered between two bands at Pixel Size 2x and up. Only the bands the pixel's own depth reaches are
+  tried. The records carry the world size and the
   picture's scale beside the least size (`SCN_WORLD_SHIFT`, `SCN_SCALE_SHIFT`). The screen-sized cells before it
   (powers of two by each surface's own footprint) put cells of twice the size beside each other.
 - Ring Start (`retro_ring`, Auto by default: from where a cell is under a pixel of Pixel Size; or 128 to 16,384 units): from it out
@@ -253,7 +257,8 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
 - The sky gets the screen's dither in Surface-Stable mode too, however a map marks its sky records: what is 30,000
   units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's,
   in pixels as the world's look (one World Cell Size at 1,024 units on the screen, never under Pixel Size), the held
-  arm's too.
+  arm's too, square in the window (the picture's pixels are 3 across to 2 down in native widescreen; Screen mode's
+  grid is square in the window too, not the PS2's columns, whose pixels were a little tall).
   Some maps' skies were map records not marked: far off, their world cells under a pixel, the dither lost to them.
 - `[` and `]` (Key Bindings: Retro look: previous / next palette) step through the palettes, a notice naming it.
 - The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a

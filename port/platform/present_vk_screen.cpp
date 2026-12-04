@@ -120,8 +120,9 @@ struct RetroConstants {
     float keyed;
     float spread;
     float screen_block;
+    float screen_block_w;
 };
-static_assert(sizeof(RetroConstants) == 44, "screen_retro.frag's RetroConstants");
+static_assert(sizeof(RetroConstants) == 48, "screen_retro.frag's RetroConstants");
 
 // A slot's lines image (Hyllian's first pass), made again when the letterbox's width or the beams change
 struct Lines {
@@ -644,7 +645,8 @@ bool draw_retro(VkCommandBuffer cmd, Slot &slot, const ScreenVkDraw &draw) {
     }
     const RetroConstants constants = {{r.block_w, r.block_h}, float(count), r.dither, r.gap, r.pattern, r.cell,
                                       r.levels, r.key == VK_NULL_HANDLE ? 0.0f : key_view_debug() == 2 ? 3.0f : key_view_debug() ? 2.0f : 1.0f,
-                                      r.palette != nullptr ? r.palette->spread : 0.0f, std::max(r.screen_block, 1.0f)};
+                                      r.palette != nullptr ? r.palette->spread : 0.0f, std::max(r.screen_block, 1.0f),
+                                      std::max(r.screen_block_w, 1.0f)};
     point_retro_set(slot.retro_in_set, draw.picture, VK_IMAGE_LAYOUT_GENERAL, r.key);
     retro_stage(cmd, slot.pixels, d.pixelate_pipeline, slot.retro_in_set, constants);
     point_retro_set(slot.retro_mid_set, slot.pixels.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, r.key);

@@ -22,7 +22,8 @@ layout(push_constant) uniform RetroConstants {
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
     float keyed;   // 1: Surface-Stable, surface_key the picture's (2: the keys shown, KF4_RETRO_KEYS)
     float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
-    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size
+    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size, down
+    float screen_block_w; // ... and across (square in the window)
 } retro;
 
 layout(location = 0) out vec4 out_color;
@@ -155,7 +156,8 @@ float threshold_at(ivec2 b) {
         if (k.b > 0.5) {
             return dither_pattern01(ivec2(round(k.rg * 255.0)) / cell, int(retro.pattern));
         }
-        return dither_pattern01(ivec2(floor(vec2(b) / max(retro.screen_block, 1.0))) / cell, int(retro.pattern));
+        return dither_pattern01(ivec2(floor(vec2(b) / max(vec2(retro.screen_block_w, retro.screen_block), vec2(1.0)))) / cell,
+                                int(retro.pattern));
     }
     return dither_pattern01(b / cell, int(retro.pattern));
 }

@@ -17,7 +17,8 @@ layout(push_constant) uniform RetroConstants {
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
     float keyed;   // 1: surface_key is the picture's
     float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
-    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size
+    float screen_block; // (Surface-Stable: the stages at the picture's pixels) the sky's and arm's pixels' size, down
+    float screen_block_w; // ... and across (square in the window)
 } retro;
 
 layout(location = 0) out vec4 out_color;
@@ -54,7 +55,7 @@ void main() {
             out_color = vec4(texelFetch(picture, b, 0).rgb, 1.0);
             return;
         }
-        vec2 size = vec2(max(retro.screen_block, 1.0));
+        vec2 size = max(vec2(retro.screen_block_w, retro.screen_block), vec2(1.0));
         out_color = vec4(to_display(average(floor(vec2(b) / size) * size, size)), 1.0);
         return;
     }

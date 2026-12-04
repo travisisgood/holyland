@@ -931,10 +931,15 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h, int window_w, int window_
         r.block_w = float(picture_w) / float(r.blocks_w);
         r.block_h = float(picture_h) / float(r.blocks_h);
     } else {
-        r.blocks_w = (game_w + pixel - 1) / pixel;
+        // (down: the PS2's lines, pixel of them a block; across: as many blocks as make them square in the window. The
+        // picture's pixels are not square on the screen, 3 across to 2 down in native widescreen, nor were the PS2's:
+        // its 640 or 768 columns of the same pixel count across made them a little tall, the widescreen's taller)
         r.blocks_h = (game_h + pixel - 1) / pixel;
-        r.block_w = float(scale_x * pixel); // (the last blocks partly past the picture's edge, clamped to it)
-        r.block_h = float(scale_y * pixel);
+        r.block_h = float(scale_y * pixel); // (the last blocks partly past the picture's edge, clamped to it)
+        const float block_window = float(std::max(window_h, 1)) * r.block_h / float(std::max(picture_h, 1));
+        r.blocks_w = std::max(int(std::lround(float(std::max(window_w, 1)) / block_window)), 1);
+        r.block_w = float(picture_w) / float(r.blocks_w);
+        (void)game_w;
     }
     r.palette = &palette;
     r.palette_serial = serial;
@@ -948,6 +953,9 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h, int window_w, int window_
         const float least_px = pixel == 0 ? 1.0f : float(scale_y * pixel);
         r.screen_block = std::max(least_px, std::round(float(std::max(port_settings.retro_world, 1)) * 512.0f *
                                                        float(scale_y) / 1024.0f));
+        // (as wide in the picture's pixels as makes it square in the window)
+        r.screen_block_w = r.screen_block * (float(picture_w) / float(std::max(window_w, 1))) /
+                           (float(picture_h) / float(std::max(window_h, 1)));
         r.blocks_w = picture_w;
         r.blocks_h = picture_h;
         r.block_w = r.block_h = 1.0f;

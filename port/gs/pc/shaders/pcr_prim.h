@@ -817,17 +817,21 @@ void main() {
         bool past_rings = q > 0.0 && sqrt(1.0 + dot(here_off, here_off)) / q >= 30000.0;
         vec2 size = vec2(world);
         vec2 cell = floor(flat_at / size);
-        for (int ring = 10; ring >= 1 && on_model && !past_rings && cell_px > 0u; ring--) {
+        // (each band's cell's nearest corner by the eye's depth, w, which runs straight across a flat surface: its
+        // change along the cells' plane from this pixel's change on the screen, the same for every pixel of the
+        // triangle, so every pixel of a cell finds its corner alike. Carried there through the screen, as it was,
+        // the corner's depth came out a little different pixel to pixel and picture to picture, more the larger the
+        // cells: at a band's edge a cell flickered between two bands. Only the bands this pixel's depth reaches are
+        // tried: the nearest corner is nearer than the pixel)
+        float w = q > 0.0 ? 1.0 / q : 0.0;
+        vec2 w_plane = transpose(to_pixels) * (-vec2(q_dx, q_dy) * (w * w));
+        int here = w >= ring_start ? int(floor(log2(w / ring_start))) + 1 : 0;
+        for (int ring = min(here, 10); ring >= 1 && on_model && !past_rings && cell_px > 0u; ring--) {
             float s = world * exp2(float(ring));
             vec2 c = floor(flat_at / s);
-            float nearest = 1.0e30;
-            for (int k = 0; k < 4; k++) {
-                vec2 corner = (c + vec2(float(k & 1), float(k >> 1))) * s;
-                vec2 d = to_pixels * (corner - flat_at);
-                float qc = q + q_dx * d.x + q_dy * d.y;
-                vec2 off = (gl_FragCoord.xy + d - eye_px) / (512.0 * scale);
-                nearest = qc > 0.0 ? min(nearest, sqrt(1.0 + dot(off, off)) / qc) : nearest;
-            }
+            vec2 lo = c * s, hi = lo + s;
+            vec2 nearest_corner = vec2(w_plane.x > 0.0 ? lo.x : hi.x, w_plane.y > 0.0 ? lo.y : hi.y);
+            float nearest = w + dot(w_plane, nearest_corner - flat_at);
             if (nearest >= ring_start * exp2(float(ring - 1))) {
                 size = vec2(s);
                 cell = c;
