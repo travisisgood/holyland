@@ -538,7 +538,8 @@ const SettingRow display_rows[] = {
      "Screen Shader.",
      RowKind::toggle, on_off, {}, get_retro, set_retro},
     {"Palette",
-     "The colours the picture is limited to. Holyland: the game's own colours. Torchlight, Moonlight, Ember, Amber, "
+     "The colours the picture is limited to. Holyland: the game's own colours. Core Descent: Faultline's. Torchlight, "
+     "Moonlight, Ember, Amber, "
      "Bone and Verdant: moods made for it. The number is how many colours.\nYour own palette images (.png, .bmp or "
      ".tga) in the palettes folder of your data folder come after them.\nNone: full colour, or the Colour Levels "
      "below.",

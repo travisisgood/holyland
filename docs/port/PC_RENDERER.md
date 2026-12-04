@@ -252,9 +252,10 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   dense palette the next nearest was often on the same side (two darker colours), nothing dithered, the sky in bands;
   the colour "the other side" picked instead was at times a far one, specks of orange in a grey sky (2026-12-03).
 - Built-in palettes (`tools/make_palettes.py` into `port/platform/retro_palettes.h`, listed before the folder's):
-  Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Balanced 16 to 256
-  (a centroidal Voronoi tessellation of the sRGB gamut in OKLab: evenly spaced), and ramps made in OKLCh (Torchlight,
-  Moonlight, Ember, Amber, Bone, Verdant).
+  Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Core Descent 96, 128
+  and 256 (Travis's from Faultline, `tools/palettes/coredescent_*.txt`), and ramps made in OKLCh (Torchlight,
+  Moonlight, Ember, Amber, Bone, Verdant). Balanced (an even spread of the sRGB gamut in OKLab) was taken out for Core
+  Descent: it suited the game poorly.
 - Surface-stable dither (`retro_surface`, on): the scene renderer draws a surface key beside each RGBA8 target while
   it is on (`pcr_set_surface_keys`; `Drawer::key_for`, the plain and darkening passes' second attachment, made and
   kept by the target's cookie). `pcr_prim.h` writes it (`o_key`): a cell pinned to the texture about a picture

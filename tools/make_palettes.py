@@ -157,7 +157,8 @@ FAMILIES = {
 }
 
 HOLYLAND_SIZES = [16, 32, 64, 128, 256]
-BALANCED_SIZES = [16, 32, 128, 256]
+BALANCED_SIZES = [16, 32, 128, 256]  # (balanced_palette's: no longer built in)
+CORE_DESCENT_SIZES = [96, 128, 256]
 
 
 def balanced_palette(k, seed=7):
@@ -308,8 +309,14 @@ def main():
         save_holyland(holyland_palettes(args.frames))
     holy = load_holyland()
     palettes = [(f"Holyland {k}", holy[k]) for k in HOLYLAND_SIZES if k in holy]
-    for k in BALANCED_SIZES:
-        palettes.append((f"Balanced {k}", balanced_palette(k)))
+    # Travis's Core Descent palettes from Faultline (its textures/palettes/coredescent*.png, their opaque colours
+    # first come first kept, as the game reads a palette image), kept in tools/palettes/ (2026-12-03: in place of
+    # Balanced, an even spread of every colour, which suited the game poorly)
+    for k in CORE_DESCENT_SIZES:
+        path = os.path.join(SAVED, f"coredescent_{k}.txt")
+        if os.path.exists(path):
+            palettes.append((f"Core Descent {k}",
+                             [tuple(int(line[i:i + 2], 16) for i in (0, 2, 4)) for line in open(path) if line.strip()]))
     for family, sizes in FAMILIES.items():
         for size, spec in sorted(sizes.items()):
             palettes.append((f"{family} {size}", ramps_palette(size, spec)))
