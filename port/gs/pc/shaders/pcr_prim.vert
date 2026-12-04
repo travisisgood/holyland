@@ -37,6 +37,8 @@ layout(location = 2) noperspective out float v_fog;
 // (whole_triangle.h's whole triangles) the divisor of v_color: Q (1 / w) for a colour given times Q, so that
 // pcr_prim.frag's colour is the corners' in 3D, as the game's near cut gives its pieces; 0 for a colour as is
 layout(location = 12) noperspective out float v_color_q;
+// (the retro look's surface keys, pcr_prim.h) none here: the key's from the texture, or the screen's
+layout(location = 15) noperspective out vec4 v_oposq;
 layout(location = 3) flat out uvec2 v_rect;
 
 // the picture's (the picture's header; zeros outside a picture between)
@@ -165,6 +167,7 @@ GsCorner other_corner(uint j, bool moved, bool fst) {
 
 void main() {
     v_color_q = 0.0;
+    v_oposq = vec4(0.0);
     pcr_plane_none();
 #ifdef PCR_RECORDS
     pcr_pass_record(); // (the fragment stage's fields: pcr_common.h)

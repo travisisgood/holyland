@@ -73,6 +73,7 @@ Placed place(uint at) {
     r.rgba = scn_pack_rgba(lit_colour(at));
     r.zown = scn_own_zfrac(p.zf, r.zframe);
     r.pad1 = 0u;
+    r.opos = vec4(vec3(mesh.q[at * 4u].xyz), 1.0);
     return r;
 }
 

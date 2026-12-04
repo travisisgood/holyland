@@ -24,6 +24,7 @@ struct Placed {
     float cut;    // the mirror image's cut at the water (0: none)
     float zown;   // (exact Z's fine part) the frame's Z before FTOI4 less zframe, 0 to 1 (pcr_exact_z.h's pcr_frame_zfrac)
     uint pad1;
+    vec4 opos;    // (the retro look's surface keys) the vertex's place in its model's (0x280: its bone's) own space
 };
 
 // VU1's Z before FTOI4 (zf) less the GS's whole Z of it (z), 0 to 1 (pcr_exact_z.h's pcr_frame_zfrac)

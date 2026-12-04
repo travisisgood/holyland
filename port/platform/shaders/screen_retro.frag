@@ -174,10 +174,14 @@ int nearest(vec3 lab, int count) {
 
 void main() {
     ivec2 b = ivec2(gl_FragCoord.xy);
-    if (retro.keyed > 1.5) { // (developers', KF4_RETRO_KEYS=1: the surface keys shown as they are)
+    if (retro.keyed > 1.5 && retro.keyed < 2.5) { // (developers', KF4_RETRO_KEYS=1: the surface keys shown as they are)
         vec2 key_size = vec2(textureSize(surface_key, 0)), size = vec2(textureSize(picture, 0));
         out_color = vec4(texelFetch(surface_key, clamp(ivec2((vec2(b) + 0.5) * key_size / size), ivec2(0),
                                                        ivec2(key_size) - 1), 0).rgb, 1.0);
+        return;
+    }
+    if (retro.keyed > 2.5) { // (developers', KF4_RETRO_KEYS=2: the dither's thresholds, the cells as they lie)
+        out_color = vec4(vec3(threshold_at(b)), 1.0);
         return;
     }
     vec3 linear = to_linear(texelFetch(picture, b, 0).rgb);

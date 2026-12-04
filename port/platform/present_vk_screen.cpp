@@ -582,9 +582,9 @@ bool drawable(const ScreenVkDraw &draw) {
     return known_shader(draw.shader) || (draw.shader == PORT_SCREEN_OFF && draw.retro.on);
 }
 
-// (developers', KF4_RETRO_KEYS=1) the retro pass shows the surface keys as they are
-bool key_view_debug() {
-    static const bool on = std::getenv("KF4_RETRO_KEYS") && std::atoi(std::getenv("KF4_RETRO_KEYS")) != 0;
+// (developers', KF4_RETRO_KEYS=1) the retro pass shows the surface keys as they are; 2, the dither's thresholds
+int key_view_debug() {
+    static const int on = std::getenv("KF4_RETRO_KEYS") ? std::atoi(std::getenv("KF4_RETRO_KEYS")) : 0;
     return on;
 }
 
@@ -642,7 +642,7 @@ bool draw_retro(VkCommandBuffer cmd, Slot &slot, const ScreenVkDraw &draw) {
         slot.palette_serial = r.palette_serial;
     }
     const RetroConstants constants = {{r.block_w, r.block_h}, float(count), r.dither, r.gap, r.pattern, r.cell,
-                                      r.levels, r.key == VK_NULL_HANDLE ? 0.0f : key_view_debug() ? 2.0f : 1.0f,
+                                      r.levels, r.key == VK_NULL_HANDLE ? 0.0f : key_view_debug() == 2 ? 3.0f : key_view_debug() ? 2.0f : 1.0f,
                                       r.palette != nullptr ? r.palette->spread : 0.0f};
     point_retro_set(slot.retro_in_set, draw.picture, VK_IMAGE_LAYOUT_GENERAL, VK_NULL_HANDLE);
     retro_stage(cmd, slot.pixels, d.pixelate_pipeline, slot.retro_in_set, constants);

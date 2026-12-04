@@ -25,6 +25,10 @@ layout(location = 2) noperspective out float v_fog;
 // pcr_prim.frag's colour is the corners' in 3D, as the game's near cut gives its pieces; 0 for a colour as is
 layout(location = 12) noperspective out float v_color_q;
 layout(location = 3) flat out uvec2 v_rect; // (the 2D mode's: none for a native draw)
+// (the retro look's surface keys, pcr_prim.h) the vertex's place in its own model's (0x280: its bone's) space, times Q,
+// and Q: divided again at each pixel, the place on the model there; w 0: none (the 2D, the effects)
+layout(location = 15) noperspective out vec4 v_oposq;
+
 out float gl_ClipDistance[1]; // the mirror image's cut at the water (mirror_cut)
 
 // a picture between's (port/gs/pc/pcr_between.h; zeros outside one)
@@ -57,6 +61,7 @@ float mirror_cut(vec4 v) {
 // triangle with a corner behind the eye: a wall beside the player turned a flat colour for the pictures it was cut in.)
 void draw_whole(Whole c, Whole w0, Whole w1, Whole w2, vec3 st, bool gouraud, uint at, uint kick) {
     v_rect = uvec2(PCR_NO_RECT);
+    v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) / c.w;
     if (whole_outside(w0, w1, w2)) {
         whole_not_drawn();
         v_color = vec4(0.0);
@@ -117,6 +122,7 @@ GsCorner scn_corner(Placed p, bool moving, bool far, ivec2 origin) {
 
 void main() {
     v_color_q = 0.0;
+    v_oposq = vec4(0.0);
     pcr_plane_none();
     uint triangle, instance;
     pcr_triangle(triangle, instance);
@@ -163,6 +169,7 @@ void main() {
             }
             whole_position(cw, w0, w1, w2, info.yz, far);
             float q = 1.0 / cw.w;
+            v_oposq = vec4(c.opos.xyz, 1.0) * q;
             v_color = vec4(rgba) * q;
             v_color_q = q;
             v_stq = c.st.xyz * q;
@@ -197,6 +204,7 @@ void main() {
     v_stq = stq;
     v_fog = c.st.w;
     v_rect = uvec2(PCR_NO_RECT);
+    v_oposq = vec4(c.opos.xyz, 1.0) * (c.q * f);
 #ifdef PCR_EXACT_Z
     // (the triangle's plane worked out by its provoking vertex, from the placed corners: pcr_exact_z.h)
     if ((pc.flags & PCR_F_EXACT_Z) != 0u && !gone && uint(gl_VertexIndex) % 3u == 0u) {
@@ -211,6 +219,7 @@ void main() {
 #else
 void main() {
     v_color_q = 0.0;
+    v_oposq = vec4(0.0);
     pcr_plane_none();
     uint triangle, instance;
     pcr_triangle(triangle, instance);
@@ -301,6 +310,7 @@ void main() {
     v_stq = stq;
     v_fog = float((w16 >> 4) & 0xFFu);
     v_rect = uvec2(PCR_NO_RECT);
+    v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) * (p.q * f);
     if ((pc.flags & PCR_F_EXACT_Z) != 0u && !gone) {
         pcr_plane_of_draw(); // (exact Z: the plane pass's, pcr_exact_z.h)
     }

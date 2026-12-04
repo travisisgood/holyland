@@ -69,6 +69,8 @@ layout(location = 0, index = 1) out vec4 o_factor;
 #define PCR_KEY 1
 layout(location = 1) out vec4 o_key;
 vec4 pcr_key = vec4(0.0);
+// (the native draws': pcr_nd000.vert's) the place on the model, times Q, and Q (w 0: none, the 2D and the effects)
+layout(location = 15) noperspective in vec4 v_oposq;
 #endif
 
 layout(set = 1, binding = 0) uniform usampler2D u_texels;  // RGBA8 raw (R8G8B8A8_UINT) or indices (R8_UINT)
@@ -740,7 +742,22 @@ void main() {
     }
 #ifdef PCR_KEY
     {
-        // (the derivatives outside the branch: a run's pixels may be of records that differ in TME)
+        // The model's own surface (a native draw's): the place on it at this pixel (v_oposq), laid flat on the plane of
+        // the model's axes it faces most (one of the six: Faultline's dominant-axis projection), in square cells of a
+        // power of two of the model's units about a pixel a side (by the place's change across a pixel, the larger of
+        // the plane's two axes: the cells the same size both ways, as wide as the surface is seen at its slant). So the
+        // cells keep one size and lie square on the walls, floors and models, whatever their textures' mapping.
+        // (the derivatives outside the branches: a run's pixels may be of records that differ)
+        vec3 opos = v_oposq.w > 0.0 ? v_oposq.xyz / v_oposq.w : vec3(0.0);
+        vec3 pdx = dFdx(opos), pdy = dFdy(opos);
+        vec3 facing = abs(cross(pdx, pdy));
+        bool by_x = facing.x >= facing.y && facing.x >= facing.z, by_y = !by_x && facing.y >= facing.z;
+        vec2 flat_at = by_x ? opos.yz : by_y ? opos.xz : opos.xy;
+        vec2 flat_dx = by_x ? pdx.yz : by_y ? pdx.xz : pdx.xy, flat_dy = by_x ? pdy.yz : by_y ? pdy.xz : pdy.xy;
+        float across = max(length(vec2(flat_dx.x, flat_dy.x)), length(vec2(flat_dx.y, flat_dy.y)));
+        float model_level = clamp(ceil(log2(max(across, 1.0e-6))), -20.0, 20.0);
+        uvec2 model_at = uvec2(ivec2(floor(flat_at * exp2(-model_level)))) & 255u;
+        // (else, the GIF's 3D: the texture's texels, as before)
         vec2 uv = texture_uv();
         vec2 kdx = dFdx(uv), kdy = dFdy(uv);
         // (the cell: a power of two of texels, or of a texel's halves, about one pixel a side, 1 to 2 of them: the
@@ -752,8 +769,11 @@ void main() {
         vec2 texels = max(vec2(length(vec2(kdx.x, kdy.x)), length(vec2(kdx.y, kdy.y))), vec2(1.0 / 1024.0));
         vec2 level = clamp(ceil(log2(texels)), vec2(-8.0), vec2(8.0));
         uvec2 at = uvec2(ivec2(floor(uv * exp2(-level)))) & 255u;
-        pcr_key = (pc.flags & PCR_F_TME) != 0u && (pc.factors & SCN_SCREEN_KEY) == 0u ? vec4(vec2(at) / 255.0, 1.0, 0.0)
-                                                                                       : vec4(0.0);
+        const bool screen = (pc.factors & SCN_SCREEN_KEY) != 0u;
+        pcr_key = screen                       ? vec4(0.0)
+                  : v_oposq.w > 0.0 && across > 0.0 ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
+                  : (pc.flags & PCR_F_TME) != 0u    ? vec4(vec2(at) / 255.0, 1.0, 0.0)
+                                                    : vec4(0.0);
     }
 #endif
 #ifndef PCR_EARLY
