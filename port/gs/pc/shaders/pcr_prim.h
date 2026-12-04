@@ -804,9 +804,14 @@ void main() {
         mat2 to_pixels = abs(det) > 1.0e-20 ? inverse(per_pixel) : mat2(0.0);
         float q = v_oposq.w, q_dx = dFdx(q), q_dy = dFdy(q);
         vec2 eye_px = 0.5 / pc.inv_size * scale; // (the picture's centre, where the eye looks)
+        // (the sky's distance, 30,000 units on, near the far plane's 65,535: the sky's dome, however the map's sky
+        // records are marked (some maps' are not: a map record far off, its cells under a pixel, its dither lost), and
+        // nothing else seen at the game's distances (a room's 400 to 2,200). The screen's dither there, always)
+        vec2 here_off = (gl_FragCoord.xy - eye_px) / (512.0 * scale);
+        bool past_rings = q > 0.0 && sqrt(1.0 + dot(here_off, here_off)) / q >= 30000.0;
         vec2 size = vec2(world);
         vec2 cell = floor(flat_at / size);
-        for (int ring = 6; ring >= 1 && on_model && cell_px > 0u; ring--) {
+        for (int ring = 6; ring >= 1 && on_model && !past_rings && cell_px > 0u; ring--) {
             float s = world * exp2(float(ring));
             vec2 c = floor(flat_at / s);
             float nearest = 1.0e30;
@@ -823,7 +828,7 @@ void main() {
                 break;
             }
         }
-        if (on_model && cell_px > 0u) {
+        if (on_model && !past_rings && cell_px > 0u) {
             vec2 to_centre = (cell + 0.5) * size - flat_at;
             vec2 d = to_pixels * to_centre;
             d = clamp(d, vec2(-1024.0), vec2(1024.0)); // (a cell near the eye spans many pixels)
@@ -839,7 +844,7 @@ void main() {
         uvec2 model_at = uvec2(ivec2(cell)) & 255u;
         // (with surface pixels on, what has no model place, the GIF's 3D, goes to the screen's blocks: drawn as it is,
         // its fine detail speckled among the cells)
-        pcr_key = screen                                       ? vec4(0.0)
+        pcr_key = screen || (past_rings && cell_px > 0u)       ? vec4(0.0)
                   : on_model                                   ? vec4(vec2(model_at) / 255.0, 1.0, 0.0)
                   : (pc.flags & PCR_F_TME) != 0u && cell_px == 0u ? vec4(vec2(at) / 255.0, 1.0, 0.0)
                                                                : vec4(0.0);

@@ -245,6 +245,9 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   each cell deciding by its nearest corner, coarsest first, so they nest. The records carry the world size and the
   picture's scale beside the least size (`SCN_WORLD_SHIFT`, `SCN_SCALE_SHIFT`). The screen-sized cells before it
   (powers of two by each surface's own footprint) put cells of twice the size beside each other.
+- The sky gets the screen's dither in Surface-Stable mode too, however a map marks its sky records: what is 30,000
+  units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's.
+  Some maps' skies were map records not marked: far off, their world cells under a pixel, the dither lost to them.
 - `[` and `]` (Key Bindings: Retro look: previous / next palette) step through the palettes, a notice naming it.
 - The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a
   step of the palette's (`PortRetroPalette::spread`, the median of each colour's distance to its nearest) times
