@@ -237,6 +237,15 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   pass as drawn and take its threshold, the sky and the held arm (no key) are averaged into blocks of Pixel Size
   (`screen_block`). A turn of 9 pixels moved the cells with the wall, the same cells (KF4_RETRO_KEYS=2 shows the
   thresholds). The GIF's 3D (the near cut's pieces) has no model place: its texture's cells, not shaded so.
+- The surface pixels' size is Faultline's frozen world size (2026-12-03, Travis: "like, literally how it works in
+  faultline"): every cell World Cell Size units on the plane (`retro_world`, 4 by default: about a PS2 pixel at 800
+  away, the middle of a room's view in his saves, whose depths run 400 to 2,200; the projection is 512 a unit at 1
+  away), the map's on the world's axes and in its units (`Vu1 Draw::model`), a creature's in its bone's. From the
+  distance a cell is under a pixel of Pixel Size, cells double in rings, by radial distance (turning moves no ring),
+  each cell deciding by its nearest corner, coarsest first, so they nest. The records carry the world size and the
+  picture's scale beside the least size (`SCN_WORLD_SHIFT`, `SCN_SCALE_SHIFT`). The screen-sized cells before it
+  (powers of two by each surface's own footprint) put cells of twice the size beside each other.
+- `[` and `]` (Key Bindings: Retro look: previous / next palette) step through the palettes, a notice naming it.
 - The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a
   step of the palette's (`PortRetroPalette::spread`, the median of each colour's distance to its nearest) times
   Dither, then the nearest colour. It was Faultline's pair (the nearest and the next nearest, the mix between): in a

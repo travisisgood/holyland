@@ -39,6 +39,10 @@ int port_retro_palette_load(const char *name, PortRetroPalette *out);
 /* The palettes in <data>/palettes/, their names without .png, sorted: up to max of them into names; the count found */
 int port_retro_palette_list(char (*names)[64], int max);
 
+/* (the [ and ] keys) The retro look's palette the one before (-1) or after (1) it in port_retro_palette_list's order,
+   round, saved with the settings; the notice to show ("Palette: Holyland 32") */
+const char *port_retro_palette_step(int direction);
+
 #ifdef __cplusplus
 }
 #endif

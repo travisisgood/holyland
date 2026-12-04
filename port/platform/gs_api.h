@@ -61,8 +61,8 @@ static inline void gsr_set_present_scale(int width, int height, float sharpen) {
 static inline void gsr_set_surface_keys(int on) {
     pcr_set_surface_keys(on);
 }
-static inline void gsr_set_surface_cells(int px) {
-    pcr_set_surface_cells(px);
+static inline void gsr_set_surface_cells(int px, int world_code, int scale) {
+    pcr_set_surface_cells(px, world_code, scale);
 }
 static inline int gsr_picture(const uint64_t *privileged, int field, int want_pixels, PortGsFrame *frame,
                               uint64_t tag) {

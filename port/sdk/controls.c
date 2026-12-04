@@ -52,6 +52,7 @@
 #include "port/present_vk.h"
 #include "port/savestate.h"
 #include "port/quicksave.h"
+#include "port/retro.h"
 #include "port/settings.h"
 #include "port/stats.h"
 #include "port/hands.h"
@@ -166,6 +167,8 @@ static const struct {
     [ACTION_AUDIO_TAIL] = {"audio_tail", "Last 20 s of sound (debug)", 0},
     [ACTION_FLASH_RECORD] = {"flash_record", "Flash recorder: the last pictures (debug)", 0},
     [ACTION_SHOW_FPS] = {"show_fps", "Frame rate counter", 0},
+    [ACTION_PALETTE_PREVIOUS] = {"retro_palette_previous", "Retro look: previous palette", 0},
+    [ACTION_PALETTE_NEXT] = {"retro_palette_next", "Retro look: next palette", 0},
     [ACTION_STATS_PANEL] = {"stats_panel", "Stats panel", 0},
     [ACTION_MAP] = {"map", "Map", 0},
     [ACTION_WEAPON_SWAP] = {"weapon_swap", "Swap weapon", 0},
@@ -404,6 +407,8 @@ static int default_bindings[ACTION_COUNT][BINDING_SLOTS] = { /* (the mods' keys'
     [ACTION_AUDIO_TAIL] = {KEY(F12)},
     [ACTION_FLASH_RECORD] = {KEY(F8)},
     [ACTION_SHOW_FPS] = {KEY(F3)},
+    [ACTION_PALETTE_PREVIOUS] = {KEY(LEFTBRACKET)},
+    [ACTION_PALETTE_NEXT] = {KEY(RIGHTBRACKET)},
     [ACTION_STATS_PANEL] = {KEY(F6)},
     [ACTION_MAP] = {KEY(M)},
     [ACTION_WEAPON_SWAP] = {KEY(1), KEY(R), PAD(DPAD_RIGHT)},
@@ -1451,6 +1456,12 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
         port_pad_record_event("game_save", port_quick_slot());
         port_quick_request_save(port_quick_slot());
         port_player_ui_notice_follow(port_quick_message, 3000);
+    }
+    if (edges >> ACTION_PALETTE_PREVIOUS & 1u) {
+        port_player_ui_notice(port_retro_palette_step(-1), 2000);
+    }
+    if (edges >> ACTION_PALETTE_NEXT & 1u) {
+        port_player_ui_notice(port_retro_palette_step(1), 2000);
     }
     if (edges >> ACTION_GAME_LOAD & 1u) {
         port_pad_record_event("game_load", port_quick_slot());

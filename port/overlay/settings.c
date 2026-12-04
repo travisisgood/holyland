@@ -8,7 +8,7 @@
                     "screen_shader": "off", "crt_mask": 1, "crt_curvature": false, "crt_scanlines": 72,
                     "crt_brightness": 100, "retro": false, "retro_palette": "Holyland 32", "retro_pixel_size": 2,
                     "retro_dither": 50, "retro_pattern": 0, "retro_cell": 1, "retro_levels": 0, "retro_hard_steps": 0,
-                    "retro_surface": true,
+                    "retro_surface": true, "retro_world": 4,
                     "widescreen": "off", "widescreen_hud": "corner", "fov": 64, "frame_rate": 30, "tearing": false,
                     "adaptive_sync": false,
                     "draw_distance": "1", "draw_distance_sky": "ps2",
@@ -103,6 +103,7 @@ PortSettings port_settings = {
     .retro_levels = 0,
     .retro_gap = 0,
     .retro_surface = 1,
+    .retro_world = 4,
     .deinterlace = 1,
     .progressive = 1,
     .anti_blur = 1,
@@ -614,6 +615,7 @@ void port_settings_load(void) {
        0.04 apart, it left most steps undithered. A new key, so the old value is not kept) */
     s->retro_gap = (int)read_number(display, "retro_hard_steps", s->retro_gap, 0, 200);
     s->retro_surface = read_bool(display, "retro_surface", s->retro_surface);
+    s->retro_world = (int)read_number(display, "retro_world", s->retro_world, 1, 4096);
     {
         /* a shape's name (port/include/port/widescreen.h), or from before the shapes true (16:9) or false */
         const cJSON *wide = cJSON_GetObjectItemCaseSensitive(display, "widescreen");
@@ -1077,6 +1079,7 @@ void port_settings_save(void) {
     put(display, "retro_levels", cJSON_CreateNumber(s->retro_levels));
     put(display, "retro_hard_steps", cJSON_CreateNumber(s->retro_gap));
     put(display, "retro_surface", cJSON_CreateBool(s->retro_surface));
+    put(display, "retro_world", cJSON_CreateNumber(s->retro_world));
     put(display, "widescreen", cJSON_CreateString(port_shape_choice(s->widescreen) != NULL
                                                       ? port_shape_choice(s->widescreen)->name
                                                       : port_shape_choice(PORT_SHAPE_4_3)->name));

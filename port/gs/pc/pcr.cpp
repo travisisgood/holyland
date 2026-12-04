@@ -4374,8 +4374,11 @@ bool pcr::surface_keys_wanted() {
     return settings().surface_keys.load(std::memory_order_relaxed);
 }
 
-extern "C" void pcr_set_surface_cells(int px) {
-    settings().surface_cells.store(uint32_t(px > 0 ? px : 0), std::memory_order_relaxed);
+extern "C" void pcr_set_surface_cells(int px, int world_code, int scale) {
+    const uint32_t packed = px > 0 ? uint32_t(std::min(px, 255)) | uint32_t(std::clamp(world_code, 0, 255)) << 8 |
+                                         uint32_t(std::clamp(scale, 1, 31)) << 16
+                                   : 0u;
+    settings().surface_cells.store(packed, std::memory_order_relaxed);
 }
 
 uint32_t pcr::surface_cells_wanted() {

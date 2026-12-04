@@ -789,20 +789,44 @@ void main() {
         // carried across the plane to it, a straight line on the screen as the GS's are), so each cell is one colour:
         // pixels painted on the surface, as Faultline's world pixelation re-shades a cell from its anchor. Its depth
         // stays its own. The key is then the cell itself.
-        // (each of the plane's axes its own power of two, Faultline's per-axis texels: a cell is 1 to 2 times cell_px on
-        // the screen along each, so the cells look one size and near square from any angle; square on the model, a
-        // surface at a slant showed them as long strips beside squares)
+        // Faultline's frozen world size (r_dither_glue_texel 3): every cell the same size in the world, a square of
+        // `world` units on the plane (the map's in the world's units and axes, a creature's in its bone's), larger on
+        // the screen near, smaller far; and where one would be under cell_px pixels, cells twice the size and so on
+        // out, in rings by the distance from the eye (radial: turning the view moves no ring). Each cell decides its
+        // ring by its nearest corner, the coarsest first, so every pixel of a cell decides alike and the rings nest.
         uint cell_px = (pc.factors >> SCN_CELL_SHIFT) & 0xFFu;
-        vec2 model_level = clamp(ceil(log2(max(per_px * float(max(cell_px, 1u)), vec2(1.0e-9)))), vec2(-30.0),
-                                 vec2(30.0));
-        vec2 size = exp2(model_level);
+        float world = exp2((float((pc.factors >> SCN_WORLD_SHIFT) & 0xFFu) - 128.0) / 8.0);
+        float scale = float(max((pc.factors >> SCN_SCALE_SHIFT) & 0x1Fu, 1u));
+        // (the distance a cell of `world` is cell_px pixels at: the projection's 512 a unit at 1 away, by the scale)
+        float ring_start = world * 512.0 * scale / float(max(cell_px, 1u));
+        mat2 per_pixel = mat2(flat_dx, flat_dy); // (the plane's change for a pixel across, and down)
+        float det = determinant(per_pixel);
+        mat2 to_pixels = abs(det) > 1.0e-20 ? inverse(per_pixel) : mat2(0.0);
+        float q = v_oposq.w, q_dx = dFdx(q), q_dy = dFdy(q);
+        vec2 eye_px = 0.5 / pc.inv_size * scale; // (the picture's centre, where the eye looks)
+        vec2 size = vec2(world);
         vec2 cell = floor(flat_at / size);
+        for (int ring = 6; ring >= 1 && on_model && cell_px > 0u; ring--) {
+            float s = world * exp2(float(ring));
+            vec2 c = floor(flat_at / s);
+            float nearest = 1.0e30;
+            for (int k = 0; k < 4; k++) {
+                vec2 corner = (c + vec2(float(k & 1), float(k >> 1))) * s;
+                vec2 d = to_pixels * (corner - flat_at);
+                float qc = q + q_dx * d.x + q_dy * d.y;
+                vec2 off = (gl_FragCoord.xy + d - eye_px) / (512.0 * scale);
+                nearest = qc > 0.0 ? min(nearest, sqrt(1.0 + dot(off, off)) / qc) : nearest;
+            }
+            if (nearest >= ring_start * exp2(float(ring - 1))) {
+                size = vec2(s);
+                cell = c;
+                break;
+            }
+        }
         if (on_model && cell_px > 0u) {
             vec2 to_centre = (cell + 0.5) * size - flat_at;
-            mat2 per_pixel = mat2(flat_dx, flat_dy); // (the plane's change for a pixel across, and down)
-            float det = determinant(per_pixel);
-            vec2 d = abs(det) > 1.0e-20 ? inverse(per_pixel) * to_centre : vec2(0.0);
-            d = clamp(d, vec2(-float(cell_px) * 2.0), vec2(float(cell_px) * 2.0));
+            vec2 d = to_pixels * to_centre;
+            d = clamp(d, vec2(-1024.0), vec2(1024.0)); // (a cell near the eye spans many pixels)
             v_color = v_color_in + color_dx * d.x + color_dy * d.y;
             v_stq = v_stq_in + stq_dx * d.x + stq_dy * d.y;
             v_fog = v_fog_in + fog_dx * d.x + fog_dy * d.y;

@@ -140,6 +140,27 @@ static int load_palette(const char *name, PortRetroPalette *out) {
     return count;
 }
 
+const char *port_retro_palette_step(int direction) {
+    static char names[1024][64];
+    static char message[96];
+    int n = port_retro_palette_list(names, 1024);
+    if (n == 0) {
+        return "No palettes";
+    }
+    int at = -1;
+    for (int i = 0; i < n && at < 0; i++) {
+        if (strcmp(names[i], port_settings.retro_palette) == 0) {
+            at = i;
+        }
+    }
+    at = at < 0 ? (direction > 0 ? 0 : n - 1) : ((at + direction) % n + n) % n;
+    snprintf(port_settings.retro_palette, sizeof(port_settings.retro_palette), "%s", names[at]);
+    port_settings_changed();
+    snprintf(message, sizeof(message), port_settings.retro ? "Palette: %s" : "Palette: %s (the Retro Look is off)",
+             names[at]);
+    return message;
+}
+
 static int compare_names(const void *a, const void *b) {
     return strcmp((const char *)a, (const char *)b);
 }

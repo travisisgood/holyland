@@ -54,6 +54,8 @@ typedef struct {
     int retro_gap;          /* gaps between colours under this stay hard: thousandths of OKLab distance (0: every gap
                                dithered; "retro_hard_steps") */
     int retro_surface;      /* the dither pinned to the surfaces' texels, not the screen (on; the scene renderer's) */
+    int retro_world;        /* Surface-Stable's cells' size in the world's units (4: about a PS2 pixel at 800 away, the
+                               middle of a room's view; the projection is 512 a unit at 1 away) */
     int widescreen;        /* the opt-in wide picture: PORT_SHAPE_ (port_options.widescreen; "off", "16:9", ...) */
     int widescreen_hud;    /* with it, the HUD's area: PORT_HUD_ (port_options.widescreen_hud; "corner", "16:9", ...) */
     int fov;               /* the 3D view's horizontal field, degrees at 4:3 (port_options.fov; 64, the game's) */

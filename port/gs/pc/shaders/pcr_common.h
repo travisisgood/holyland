@@ -192,6 +192,9 @@ void pcr_take_record() {
 // (the scene's draws, pc.factors' bits 8-15) Surface-Stable mode's surface pixels: a cell's least size in picture pixels,
 // 0 none (pcr_prim.h's surface pixels; scn_draw.cpp's Drawer::set_cells)
 #define SCN_CELL_SHIFT 8u
+// ... bits 16-23: the cells' size in the world, log2 times 8 plus 128; bits 24-28: the picture's scale
+#define SCN_WORLD_SHIFT 16u
+#define SCN_SCALE_SHIFT 24u
 
 #define PCR_NO_WALK_CLUT 0xFFFFFFFFu
 

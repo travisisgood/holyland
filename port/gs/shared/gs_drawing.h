@@ -62,7 +62,7 @@ struct NativeBatch {
 // (sceGsSetHalfOffset), so it is moved down a line of the picture.
 // The retro look's surface keys wanted (pcr_set_surface_keys, the presenter's): the scene renderer draws them
 bool surface_keys_wanted();
-// Surface-Stable mode's surface pixels: a cell's least size in picture pixels, 0 none (pcr_set_surface_cells)
+// Surface-Stable mode's surface pixels, packed (scn_draw.h's Drawer::set_cells; pcr_set_surface_cells), 0 none
 uint32_t surface_cells_wanted();
 
 struct ShownRect {

@@ -1925,11 +1925,15 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
     const bool retro = screen_vk_up() && port_settings.retro != 0;
     gsr_set_surface_keys(retro && port_settings.retro_surface); // (the scene renderer's keys for the pictures to come)
-    // (and its surface pixels: a cell at least a pixel of Pixel Size, in the picture's pixels)
-    gsr_set_surface_cells(retro && port_settings.retro_surface
-                              ? std::max(port_gs_native_scale(), 1) * std::max(port_settings.retro_pixel - 1, 0) +
-                                    (port_settings.retro_pixel <= 1 ? 1 : 0)
-                              : 0);
+    // (and its surface pixels: cells of World Cell Size, and in rings out from where one is under a pixel of Pixel
+    // Size, in the picture's pixels)
+    {
+        const int scale = std::max(port_gs_native_scale(), 1);
+        const int least = scale * std::max(port_settings.retro_pixel - 1, 0) + (port_settings.retro_pixel <= 1 ? 1 : 0);
+        const int world_code =
+            int(std::lround(std::log2(double(std::max(port_settings.retro_world, 1))) * 8.0)) + 128;
+        gsr_set_surface_cells(retro && port_settings.retro_surface ? least : 0, world_code, scale);
+    }
     {
         int scaling = port_video_scaling();
         float sharpen = port_video_sharpen();

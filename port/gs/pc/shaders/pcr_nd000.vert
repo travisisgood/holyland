@@ -58,6 +58,11 @@ layout(set = 0, binding = 4, std430) readonly buffer Draws {
 };
 #include "vu1_000_maths.h"
 
+// (the retro look's surface pixels) a mesh vertex's place in the world (the record's part-to-world matrix)
+vec3 world_place(uint at) {
+    return (d.model * vec4(mesh.q[at * 4u])).xyz;
+}
+
 // The mirror image's cut at the water (port/render/vu1_record.hpp's vu1_mirror_plane): the distance of position v's
 // own place from the water, the eye's side more than 0; 0 for a draw without a plane (none cut)
 float mirror_cut(vec4 v) {
@@ -70,7 +75,7 @@ float mirror_cut(vec4 v) {
 // triangle with a corner behind the eye: a wall beside the player turned a flat colour for the pictures it was cut in.)
 void draw_whole(Whole c, Whole w0, Whole w1, Whole w2, vec3 st, bool gouraud, uint at, uint kick) {
     v_rect = uvec2(PCR_NO_RECT, face_axis);
-    v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) / c.w;
+    v_oposq = vec4(world_place(at), 1.0) / c.w;
     if (whole_outside(w0, w1, w2)) {
         whole_not_drawn();
         v_color = vec4(0.0);
@@ -237,7 +242,6 @@ void main() {
     pcr_pass_record(); // (the fragment stage's fields: pcr_common.h)
 #endif
     uvec4 tri = tris[triangle];
-    face_axis = face_axis_of(vec3(mesh.q[tri.x * 4u].xyz), vec3(mesh.q[tri.y * 4u].xyz), vec3(mesh.q[tri.z * 4u].xyz));
 #ifdef SCN_ND_EMPTY
     // (the scene renderer's developers' bound, KF4_SCN_ND_EMPTY: the draws with no maths, every triangle off the target)
     gl_Position = vec4(2.0, 2.0, 0.5, 1.0 + float(tri.x & 1u) * 1.0e-7);
@@ -248,6 +252,7 @@ void main() {
     uint kick = tri.w & 0x0FFFFFFFu;
     uint befores = (tri.w >> 28) & 3u;
     d = draws[instance & 0x3FFFFFFFu];
+    face_axis = face_axis_of(world_place(tri.x), world_place(tri.y), world_place(tri.z));
     bool gouraud = (instance >> 30) != 0u;
     // VU1's ADC: the kick's clip and the two kicks' before it
     bool gone = false;
@@ -321,7 +326,7 @@ void main() {
     v_stq = stq;
     v_fog = float((w16 >> 4) & 0xFFu);
     v_rect = uvec2(PCR_NO_RECT, face_axis);
-    v_oposq = vec4(vec3(mesh.q[at * 4u].xyz), 1.0) * (p.q * f);
+    v_oposq = vec4(world_place(at), 1.0) * (p.q * f);
     if ((pc.flags & PCR_F_EXACT_Z) != 0u && !gone) {
         pcr_plane_of_draw(); // (exact Z: the plane pass's, pcr_exact_z.h)
     }

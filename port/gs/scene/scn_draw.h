@@ -120,10 +120,11 @@ public:
     bool keys_on() const {
         return keys_on_;
     }
-    // Surface-Stable mode's surface pixels: each cell of the models' surfaces shaded as its centre is, a cell px picture
-    // pixels or more a side (pcr_prim.h; the records' SCN_CELL_SHIFT); 0 none. Only with the keys on.
-    void set_cells(uint32_t px) {
-        cell_px_ = keys_on_ ? std::min(px, 255u) : 0u;
+    // Surface-Stable mode's surface pixels: each cell of the models' surfaces shaded as its centre is (pcr_prim.h; the
+    // records' factors from SCN_CELL_SHIFT): packed, the least size on the screen in picture pixels (bits 0-7, 0 none),
+    // the size in the world (8-15, log2 times 8 plus 128) and the picture's scale (16-20). Only with the keys on.
+    void set_cells(uint32_t packed) {
+        cell_bits_ = keys_on_ && (packed & 0xFFu) != 0 ? (packed & 0x1FFFFFu) << 8 : 0u;
     }
     // colour's key: made if it has none (null when it cannot be), or only if it has one (key_of)
     const Vulkan::Image *key_for(const Vulkan::Image &colour);
@@ -351,7 +352,7 @@ private:
     uint64_t key_clock_ = 0;
     bool keys_possible_ = false, keys_on_ = false;
     bool keyed_pass_ = false; // (the pass being recorded draws a key: set_call_state's mask)
-    uint32_t cell_px_ = 0;    // (set_cells)
+    uint32_t cell_bits_ = 0;  // (set_cells: the records' factors' bits 8-28)
     Vulkan::BindlessDescriptorPoolHandle table_pool_;
     Vulkan::BindlessDescriptorSet table_{};
     Counts counts_;

@@ -385,6 +385,17 @@ void describe_retro_pixel(int pixel, char *out, size_t size) {
     }
 }
 const Choice dither_modes[] = {{"Screen", 0}, {"Surface-Stable", 1}};
+const Choice world_cells[] = {{"1", 1}, {"2", 2}, {"4 (default)", 4}, {"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}};
+int get_retro_world() {
+    return port_settings.retro_world;
+}
+void set_retro_world(int units) {
+    port_settings.retro_world = units;
+    changed();
+}
+bool retro_surface_shown() {
+    return port_settings.retro != 0 && port_settings.retro_surface != 0;
+}
 int get_retro_dither() {
     return port_settings.retro_dither;
 }
@@ -554,6 +565,11 @@ const SettingRow display_rows[] = {
      "pattern is pinned to the walls, floors, creatures and items, so it holds still on them as you move. The sky and "
      "your weapon keep the screen's pattern.",
      RowKind::choice, dither_modes, {}, get_retro_surface, set_retro_surface, nullptr, nullptr, retro_dithers},
+    {"World Cell Size",
+     "Surface-Stable: how big each pixel painted on the walls, floors and creatures is, in the world's units. Every "
+     "one is that size, like a texture's own pixels: bigger up close, smaller far away. Far off, where they would be "
+     "smaller than Pixel Size, they grow in rings.",
+     RowKind::choice, world_cells, {}, get_retro_world, set_retro_world, nullptr, nullptr, retro_surface_shown},
     {"Dither Size", "How many pixels (of Pixel Size) each step of the pattern covers, a side.", RowKind::number, {},
      {1, 8, 1},
      get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
