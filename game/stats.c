@@ -20,6 +20,7 @@
 #include "ui/menu.h"
 #include "port/platform.h"
 #include "port/stats.h"
+#include "port/host.h"
 
 #define GAUGE_FULL 5000 /* Player_UpdateStatus */
 
@@ -101,6 +102,21 @@ static void spell_name(int id, char *out, size_t size) {
 static int in_game(void) {
     return map_slots[current_map_slot & 1].loaded && player_state.level >= 1 && player_state.hp_max > 0 &&
            !game_status.bit9;
+}
+
+/* port/include/port/host.h's: in a map, no menu up, not paused, the play's frames running (frame_counter moved in
+   the last 6 vblanks: the shops, the save screen and the map viewer have loops of their own, which do not count it) */
+int port_game_in_play(void) {
+    static u32 seen_frame;
+    static unsigned long long seen_vblank;
+    if (!in_game() || (menu_mode == 0 && menu_step != 0) || game_status.paused) {
+        return 0;
+    }
+    if (frame_counter != seen_frame) {
+        seen_frame = frame_counter;
+        seen_vblank = port_vblank_count();
+    }
+    return port_vblank_count() <= seen_vblank + 6;
 }
 
 static int ceil_div(int value, int by) {

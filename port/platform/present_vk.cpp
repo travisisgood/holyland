@@ -56,6 +56,9 @@ extern "C" {
 #include "port/present_vk.h"
 #include "port/profile.h"
 #include "port/settings.h"
+extern "C" {
+#include "port/host.h"
+}
 }
 
 namespace {
@@ -1936,7 +1939,8 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
     // (a screen shader draws from the picture at its own size: the PC renderer need not scale it; nor with the retro
     // look, drawn first from it)
     const int screen_shader = screen_vk_up() ? port_video_screen_shader() : PORT_SCREEN_OFF;
-    const bool retro = screen_vk_up() && port_settings.retro != 0;
+    // (the retro look in play only: the game's menus, shops, save screens and title keep their colours)
+    const bool retro = screen_vk_up() && port_settings.retro != 0 && port_game_in_play();
     gsr_set_surface_keys(retro && port_settings.retro_surface); // (the scene renderer's keys for the pictures to come)
     // (and its surface pixels: cells of World Cell Size, and in rings out from where one is under a pixel of Pixel
     // Size, in the picture's pixels)

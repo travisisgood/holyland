@@ -527,18 +527,22 @@ index 69f416903456d037993d03a5cf47383ebfeb5376..714ec9a286bb33a4d3798d677a250f5c
  void (*map_object_step_handlers[0x20][16])(MapObject *) = { /* 0x3BDA30 the step handler of each object kind */
      MapObject_StartScenery, MapObject_UpdateScenery, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, MapObject_UpdateBreaking,
 diff --git a/src/game/map_object/map_trigger.c b/src/game/map_object/map_trigger.c
-index 53545751ccb2fff7dc3ec3720f5943d1ae7b01a9..5ab15bb2a9440dce64e51fd2a01720cc41acc90e 100644
+index 53545751ccb2fff7dc3ec3720f5943d1ae7b01a9..715135e3bd51e9f2c7a70859462ffafd73f0d1b6 100644
 --- a/src/game/map_object/map_trigger.c
 +++ b/src/game/map_object/map_trigger.c
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,11 @@
  #include "map_object/map_object.h"
  #include "map/map.h"
  #include "item/item.h"
++#include "player/player.h"
++#include "port/host.h" /* PC: Gameplay Changes' Heal at Save Points */
 +#include <string.h>
++
++extern PlayerState player_state; /* PC: Heal at Save Points */
  
  void MapObject_UpdateBreakingItemHolder(MapObject *);
  void MapObject_SetupItemHolder(MapObject *);
-@@ -20,12 +21,12 @@ void Vector_Scale(float *, float *, float);
+@@ -20,12 +25,12 @@ void Vector_Scale(float *, float *, float);
  void Model_SetPrimBits(ModelInstance *, s64, s64);
  void Model_SetAlphaBlend(ModelInstance *, s64);
  void Model_SetVertexColour(void *, int, int, int, int);
@@ -555,7 +559,18 @@ index 53545751ccb2fff7dc3ec3720f5943d1ae7b01a9..5ab15bb2a9440dce64e51fd2a01720cc
  extern f32 identity_matrix[16];
  
  /* Start handler of the save point: step 1. */
-@@ -239,7 +240,7 @@ void MapObject_FadeInObject(MapTrigger *trigger) {
+@@ -41,6 +46,10 @@ void MapObject_UpdateSavePoint(MapObject *object) {
+     if (game_status.bit1 && (used = faced_object[0]) == object) {
+         game_status.save_requested = TRUE;
+         game_status.save_area = MAP_OBJECT_WORDS(used)->kind_param_0;
++        if (port_heal_at_save()) { /* PC: a save point used fills HP and MP, as a Dark Souls bonfire */
++            player_state.hp_now = player_state.hp_max;
++            player_state.mp_now = player_state.mp_max;
++        }
+     }
+ }
+ 
+@@ -239,7 +248,7 @@ void MapObject_FadeInObject(MapTrigger *trigger) {
      if (shot->fade_progress < 100000.0f) {
          shot->fade_progress += 6.6666f;
      }
@@ -564,7 +579,7 @@ index 53545751ccb2fff7dc3ec3720f5943d1ae7b01a9..5ab15bb2a9440dce64e51fd2a01720cc
          trigger->type = 3;
          shot->fade_progress = 0.0f;
      }
-@@ -264,7 +265,7 @@ void MapObject_FadeOutObject(MapTrigger *trigger) {
+@@ -264,7 +273,7 @@ void MapObject_FadeOutObject(MapTrigger *trigger) {
      if (shot->fade_progress < 2000.0f) {
          shot->fade_progress += 4.0f;
      }

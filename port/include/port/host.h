@@ -206,6 +206,10 @@ void port_set_gameplay_changes(int on);
 int port_move_speed(void);
 int port_run_cost(void);
 int port_fall_damage(void); /* percent of the PS2's fall damage, 0 to 100 (Player_TakeFallDamage) */
+int port_heal_at_save(void); /* Gameplay Changes: a save point used fills HP and MP (MapObject_UpdateSavePoint) */
+/* The game is in play: in a map, no menu, shop, save screen or map viewer up, not paused, its frames running
+   (game/stats.c). The retro look is drawn only then: the menus keep their colours. */
+int port_game_in_play(void);
 int port_stamina_recovery(void);
 /* (the game's Key Config, ui/menu_screens.c; port/sdk/libpad.c) 1 while no controller is connected: the screen is the
    keyboard's (every key's action, in place of the DualShock's picture). With a controller the game's own, as on the

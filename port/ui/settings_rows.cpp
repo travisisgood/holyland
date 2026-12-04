@@ -1155,6 +1155,13 @@ void set_fall_damage(int percent) {
     port_settings.fall_damage = port_options.fall_damage = percent;
     changed();
 }
+int get_heal_at_save() {
+    return port_settings.heal_at_save != 0;
+}
+void set_heal_at_save(int on) {
+    port_settings.heal_at_save = on;
+    changed();
+}
 const Choice run_costs[] = {{"100% (Original)", 100}, {"75%", 75}, {"50%", 50}, {"25%", 25}, {"None", 0}};
 int get_run_cost() {
     if (!gameplay_on()) {
@@ -1815,6 +1822,11 @@ const SettingRow gameplay_rows[] = {
      "How much a fall hurts, and whether a hard landing slows you. 100% is the original. A fall out of the world "
      "still ends you.",
      RowKind::choice, fall_damages, {}, get_fall_damage, set_fall_damage, nullptr, nullptr, nullptr, gameplay_on,
+     nullptr},
+    {"Heal at Save Points",
+     "Using a save point fills your HP and MP, as resting at a bonfire does in Dark Souls. Ailments such as poison "
+     "stay.",
+     RowKind::toggle, on_off, {}, get_heal_at_save, set_heal_at_save, nullptr, nullptr, nullptr, gameplay_on,
      nullptr},
     {"Camera Jolt on Hit", "Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.",
      RowKind::toggle, on_off, {}, get_jolt, set_jolt, nullptr, nullptr, nullptr, gameplay_on, jolt_overridden},
