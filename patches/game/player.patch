@@ -969,18 +969,19 @@ index 5fed52f43a02121c69e6429e409a764a4d7d3b37..e687429b4534d3bc41747b303286fcd8
  /* item_name_defs[ITEM_COUNT]: param/item_nam.prm, 0x40 bytes per item, starting with its name. worn_name_defs is
     the run of them from ITEM_WORN_FIRST on (the items Attack_WearWornItem reads). */
 diff --git a/src/game/player/player_collision.c b/src/game/player/player_collision.c
-index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a50062107b8adae6 100644
+index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e4388c0c501f 100644
 --- a/src/game/player/player_collision.c
 +++ b/src/game/player/player_collision.c
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  #include "entity/entity.h"
  #include "effect/effect.h"
  #include "math/vu0.h"
 +#include <math.h>
++#include "port/host.h" /* PC: port_gameplay_changes (the jump's walls) */
  
  /* moves the player out of the body just hit: to `push` from it, but by no more than 50 a frame */
  #define PUSH_PLAYER_OUT()                                                                          \
-@@ -26,7 +27,6 @@ void Collision_DropOnTriangleWithin(void *, void *, void *, void *, f32);
+@@ -26,10 +28,10 @@ void Collision_DropOnTriangleWithin(void *, void *, void *, void *, f32);
  u32 Collision_GetFloorMaterial(int, u32, u32);
  u32 Collision_GetSurfaceEffect(u32, u32, int);
  void Map_MakeCurrent(int);
@@ -988,7 +989,383 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
  void Collision_CylinderCylinder(void *, f32, f32, void *, f32, f32);
  void Collision_PushOutOfObjects(f32 *, s32, f32, f32);
  s32 Collision_StandOnObjects(f32 *, s32, f32, f32);
-@@ -77,7 +77,7 @@ int Player_CollideWithMap(void) {
++int Collision_FindFloorBelow(f32 reach, void *point);
+ void Player_FlashDamage(void);
+ 
+ extern PlayerState player_state;
+@@ -44,6 +46,371 @@ extern u32 frame_counter;
+ extern u8 spell_levels[6][5];
+ extern FxTableEntry fx_table[];
+ 
++/* PC: Gameplay Changes: the walls a jump rises past. The game's walls stop a capsule from the feet up, so a
++   jump that lifts the feet over a wall's top let the player drift over it: back down, the wall pushed him out
++   on whichever side he then was, a shove of up to 100, or he came down beyond it, often over nothing
++   (tools/jump_test.py: 12 falls out of the world in 504 views). So while his feet are above the floor under
++   him (a jump, or standing on a map object the jump reached), the walls between that floor and his feet stop
++   him too, unless just past the wall there is a higher floor to land on (the top of a ledge). */
++#define JUMP_WALL_HITS 16
++#define JUMP_LEDGE_PAST 40.0f /* how far past a wall a floor is looked for */
++#define JUMP_MIN(a, b) ((a) < (b) ? (a) : (b))
++#define JUMP_MAX(a, b) ((a) > (b) ? (a) : (b))
++
++/* the height of the highest floor of the records under (x, z) at or below y; y if there is none */
++static f32 floor_under(f32 x, f32 y, f32 z) {
++    Vector4 point;
++
++    point.x = x;
++    point.y = y - 1.0f;
++    point.z = z;
++    point.w = 1.0f;
++    return Collision_FindFloorBelow(100000.0f, &point) ? COLLISION_RESULT->point[1] : y;
++}
++
++/* whether past a wall (from its point `at` on along `way`) there is a floor between 20 over the feet and 5 over
++   the floor under him, to land on */
++static s32 ledge_past(f32 *at, f32 way_x, f32 way_z, f32 feet_y, f32 base_y) {
++    Vector4 probe;
++
++    probe.x = at[0] + way_x * JUMP_LEDGE_PAST;
++    probe.y = feet_y - 20.0f;
++    probe.z = at[2] + way_z * JUMP_LEDGE_PAST;
++    probe.w = 1.0f;
++    return Collision_FindFloorBelow(base_y - 5.0f - probe.y, &probe);
++}
++
++static void Player_KeepJumpBehindWalls(Vector4 *at) {
++    f32 hits[JUMP_WALL_HITS][5]; /* the wall's nearest point (x, y, z) and the way out (x, z) */
++    s32 count = 0;
++    f32 launch_y;
++    f32 rise;
++    Vector4 centre;
++    MapSlot *slot;
++    MapRecordBounds *record;
++    CollisionMesh *mesh;
++    CollisionStrip *strip;
++    CollisionStripPoint *strip_point;
++    s32 map;
++    s32 i;
++    s32 strips_left;
++    s32 points_left;
++    f32 dx;
++    f32 dz;
++    f32 length;
++    f32 in;
++
++    if (!port_gameplay_changes() || player_state.death_timer != 0) {
++        return;
++    }
++    launch_y = floor_under(at->x, at->y, at->z);
++    rise = launch_y - at->y; /* (y grows downward) */
++    if (rise <= 20.0f) {
++        return;
++    }
++    centre.x = at->x;
++    centre.y = launch_y - 1.0f;
++    centre.z = at->z;
++    centre.w = 1.0f;
++    for (map = 0; map < 2; map++) {
++        slot = current_map_slot == map ? &map_slots[0] : &map_slots[1];
++        if (slot->loaded == 0) {
++            continue;
++        }
++        record = (MapRecordBounds *)slot->records;
++        for (i = 0; i < slot->header->record_count; i++, record++) {
++            if (record->collision_mesh_index == 0xFFFF || (record->record_flags & 0x40000000)
++                || at->x < record->lowest[0] - 100.0f || record->highest[0] + 100.0f < at->x
++                || at->z < record->lowest[2] - 100.0f || record->highest[2] + 100.0f < at->z) {
++                continue;
++            }
++            Collision_TransformMeshPoints(MAP_RECORD_MODEL(record));
++            mesh = (CollisionMesh *)MAP_RECORD_MODEL(record)->strips;
++            strips_left = mesh->wall_strip_count;
++            strip = EE_PTR(CollisionStrip *, mesh->wall_strips);
++            while (--strips_left != -1) {
++                strip_point = strip->points;
++                points_left = strip->point_count - 2;
++                do {
++                    Collision_CapsuleTriangle(EE_PTR(f32 *, strip_point[0].position), EE_PTR(f32 *, strip_point[1].position),
++                                              EE_PTR(f32 *, strip_point[2].position), (f32 *)&centre, 100.0f, rise);
++                    if (COLLISION_RESULT->hit != 0 && count < JUMP_WALL_HITS) {
++                        dx = centre.x - COLLISION_RESULT->point[0];
++                        dz = centre.z - COLLISION_RESULT->point[2];
++                        length = sqrtf(dx * dx + dz * dz);
++                        if (length > 0.001f) {
++                            hits[count][0] = COLLISION_RESULT->point[0];
++                            hits[count][1] = COLLISION_RESULT->point[1];
++                            hits[count][2] = COLLISION_RESULT->point[2];
++                            hits[count][3] = dx / length;
++                            hits[count][4] = dz / length;
++                            count++;
++                        }
++                    }
++                    strip_point++;
++                } while (--points_left != 0);
++                strip = (CollisionStrip *)&strip_point[2];
++            }
++        }
++    }
++    /* (the floor past each wall is looked for once the walls are done: both use the scratchpad's mesh points) */
++    for (i = 0; i < count; i++) {
++        if (ledge_past(hits[i], -hits[i][3], -hits[i][4], at->y, launch_y)) {
++            continue; /* a ledge to land on */
++        }
++        in = (at->x - hits[i][0]) * hits[i][3] + (at->z - hits[i][2]) * hits[i][4];
++        if (in < 100.0f) {
++            at->x += hits[i][3] * (100.0f - in);
++            at->z += hits[i][4] * (100.0f - in);
++        }
++    }
++}
++
++/* PC: Gameplay Changes: a move this frame (from player_previous to player_state) that crosses a wall between the
++   floor under him and his feet, with no higher floor past it to land on, is taken back. The walls' own test is
++   a capsule pushed out to whichever side its middle is on, so a push from elsewhere (a map object's) that
++   carries him over a wall's top leaves him on the far side: this keeps him on his own. */
++void Player_StopCrossingWalls(void) {
++    f32 heights[3];
++    Vector4 origin;
++    Vector4 way;
++    MapSlot *slot;
++    MapRecordBounds *record;
++    CollisionMesh *mesh;
++    CollisionStrip *strip;
++    CollisionStripPoint *strip_point;
++    f32 hit[4];
++    f32 base_y;
++    f32 feet_y = player_state.position.y;
++    f32 distance;
++    f32 low_x, high_x, low_z, high_z;
++    s32 map;
++    s32 i;
++    s32 h;
++    s32 crossed = FALSE;
++    s32 strips_left;
++    s32 points_left;
++
++    if (!port_gameplay_changes() || player_state.death_timer != 0) {
++        return;
++    }
++    way.x = player_state.position.x - player_previous.position.x;
++    way.z = player_state.position.z - player_previous.position.z;
++    distance = sqrtf(way.x * way.x + way.z * way.z);
++    if (distance < 0.01f) {
++        return;
++    }
++    base_y = floor_under(player_previous.position.x, player_previous.position.y, player_previous.position.z);
++    if (base_y - feet_y <= 30.0f) {
++        return;
++    }
++    way.x /= distance;
++    way.y = 0.0f;
++    way.z /= distance;
++    way.w = 0.0f;
++    heights[0] = base_y - 10.0f;
++    heights[1] = (base_y + feet_y) * 0.5f;
++    heights[2] = feet_y + 10.0f;
++    low_x = JUMP_MIN(player_previous.position.x, player_state.position.x);
++    high_x = JUMP_MAX(player_previous.position.x, player_state.position.x);
++    low_z = JUMP_MIN(player_previous.position.z, player_state.position.z);
++    high_z = JUMP_MAX(player_previous.position.z, player_state.position.z);
++    for (map = 0; map < 2 && !crossed; map++) {
++        slot = current_map_slot == map ? &map_slots[0] : &map_slots[1];
++        if (slot->loaded == 0) {
++            continue;
++        }
++        record = (MapRecordBounds *)slot->records;
++        for (i = 0; i < slot->header->record_count && !crossed; i++, record++) {
++            if (record->collision_mesh_index == 0xFFFF || (record->record_flags & 0x40000000)
++                || high_x < record->lowest[0] - 10.0f || record->highest[0] + 10.0f < low_x
++                || high_z < record->lowest[2] - 10.0f || record->highest[2] + 10.0f < low_z) {
++                continue;
++            }
++            Collision_TransformMeshPoints(MAP_RECORD_MODEL(record));
++            mesh = (CollisionMesh *)MAP_RECORD_MODEL(record)->strips;
++            strips_left = mesh->wall_strip_count;
++            strip = EE_PTR(CollisionStrip *, mesh->wall_strips);
++            while (--strips_left != -1 && !crossed) {
++                strip_point = strip->points;
++                points_left = strip->point_count - 2;
++                do {
++                    for (h = 0; h < 3; h++) {
++                        origin.x = player_previous.position.x;
++                        origin.y = heights[h];
++                        origin.z = player_previous.position.z;
++                        origin.w = 1.0f;
++                        Collision_RayTriangle(EE_PTR(f32 *, strip_point[0].position), EE_PTR(f32 *, strip_point[1].position),
++                                              EE_PTR(f32 *, strip_point[2].position), (f32 *)&origin, (f32 *)&way, distance);
++                        if (COLLISION_RESULT->hit != 0) {
++                            hit[0] = COLLISION_RESULT->point[0];
++                            hit[1] = COLLISION_RESULT->point[1];
++                            hit[2] = COLLISION_RESULT->point[2];
++                            crossed = TRUE;
++                            break;
++                        }
++                    }
++                    strip_point++;
++                } while (--points_left != 0 && !crossed);
++                strip = (CollisionStrip *)&strip_point[2];
++            }
++        }
++    }
++    /* (the floor past the wall is looked for once the walls are done: both use the scratchpad's mesh points) */
++    if (crossed && !ledge_past(hit, way.x, way.z, feet_y, base_y)) {
++        player_state.position.x = player_previous.position.x;
++        player_state.position.z = player_previous.position.z;
++    }
++}
++
++/* PC: Gameplay Changes: how far the records' walls push the player's body (as Player_CollideWithMap's walls do)
++   out from (x, y, z) */
++static f32 walls_push_at(f32 x, f32 y, f32 z) {
++    Vector4 point;
++    Vector4 push;
++    MapSlot *slot;
++    MapRecordBounds *record;
++    CollisionMesh *mesh;
++    CollisionStrip *strip;
++    CollisionStripPoint *strip_point;
++    s32 map;
++    s32 i;
++    s32 strips_left;
++    s32 points_left;
++
++    point.x = x;
++    point.y = y - 1.0f;
++    point.z = z;
++    point.w = 1.0f;
++    for (map = 0; map < 2; map++) {
++        slot = current_map_slot == map ? &map_slots[0] : &map_slots[1];
++        if (slot->loaded == 0) {
++            continue;
++        }
++        record = (MapRecordBounds *)slot->records;
++        for (i = 0; i < slot->header->record_count; i++, record++) {
++            if (record->collision_mesh_index == 0xFFFF || (record->record_flags & 0x40000000)
++                || x < record->lowest[0] - 100.0f || record->highest[0] + 100.0f < x
++                || z < record->lowest[2] - 100.0f || record->highest[2] + 100.0f < z) {
++                continue;
++            }
++            Collision_TransformMeshPoints(MAP_RECORD_MODEL(record));
++            mesh = (CollisionMesh *)MAP_RECORD_MODEL(record)->strips;
++            strips_left = mesh->wall_strip_count;
++            strip = EE_PTR(CollisionStrip *, mesh->wall_strips);
++            while (--strips_left != -1) {
++                strip_point = strip->points;
++                points_left = strip->point_count - 2;
++                do {
++                    Collision_CapsuleTriangle(EE_PTR(f32 *, strip_point[0].position), EE_PTR(f32 *, strip_point[1].position),
++                                              EE_PTR(f32 *, strip_point[2].position), (f32 *)&point, 100.0f, 230.0f);
++                    if (COLLISION_RESULT->hit != 0) {
++                        push.x = point.x - COLLISION_RESULT->point[0];
++                        push.y = 0.0f;
++                        push.z = point.z - COLLISION_RESULT->point[2];
++                        Vector_Normalize(&push, &push);
++                        Vector_Scale(&push, &push, 100.0f);
++                        point.x = COLLISION_RESULT->point[0] + push.x;
++                        point.z = COLLISION_RESULT->point[2] + push.z;
++                    }
++                    strip_point++;
++                } while (--points_left != 0);
++                strip = (CollisionStrip *)&strip_point[2];
++            }
++        }
++    }
++    return sqrtf((point.x - x) * (point.x - x) + (point.z - z) * (point.z - z));
++}
++
++/* PC: Gameplay Changes: a jump that rises into a wall that hangs over (the slope of an arch, a lintel) was
++   pushed out sideways by the walls, up to 140 (tools/jump_test.py). When the walls push him from where he is
++   much further than from the height he was at a frame ago, at the same place, he bumps his head there instead:
++   held at the highest height they push him no further from (found by halving), and falling from it. */
++static void Player_BumpHeadOnWalls(void) {
++    f32 x = player_state.position.x;
++    f32 z = player_state.position.z;
++    f32 into = player_state.position.y;
++    f32 clear = into - player_previous.fall_speed; /* (y grows downward: the rise ended where he is) */
++    f32 side;
++    s32 i;
++
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || player_previous.fall_speed >= 0.0f ||
++        !((s32)(player_previous.status_bits >> 34) & 1)) {
++        return;
++    }
++    side = walls_push_at(x, clear, z) + 8.0f; /* (a jump along a wall is pushed by it too) */
++    if (walls_push_at(x, into, z) <= side) {
++        return;
++    }
++    for (i = 0; i < 8; i++) {
++        f32 middle = (clear + into) * 0.5f;
++
++        if (walls_push_at(x, middle, z) > side) {
++            into = middle;
++        } else {
++            clear = middle;
++        }
++    }
++    player_state.position.y = clear;
++    if (player_state.fall_speed < 0.0f) {
++        player_state.fall_speed = 0.0f;
++    }
++}
++
++/* PC: Gameplay Changes: whether anything of the records' collision lies under (x, z) below height y: a floor, a
++   water surface or a hazard (y grows downward). Nothing means out of the world. */
++int Player_AnythingBelow(f32 x, f32 y, f32 z) {
++    Vector4 point;
++    MapSlot *slot;
++    MapRecordBounds *record;
++    CollisionMesh *mesh;
++    CollisionStrip *strip;
++    CollisionStripPoint *strip_point;
++    s32 map;
++    s32 i;
++    s32 kind;
++    s32 strips_left;
++    s32 points_left;
++
++    point.x = x;
++    point.y = y;
++    point.z = z;
++    point.w = 1.0f;
++    for (map = 0; map < 2; map++) {
++        slot = current_map_slot == map ? &map_slots[0] : &map_slots[1];
++        if (slot->loaded == 0) {
++            continue;
++        }
++        record = (MapRecordBounds *)slot->records;
++        for (i = 0; i < slot->header->record_count; i++, record++) {
++            if (record->collision_mesh_index == 0xFFFF || (record->record_flags & 0x40000000)
++                || x < record->lowest[0] || record->highest[0] < x || z < record->lowest[2] || record->highest[2] < z) {
++                continue;
++            }
++            Collision_TransformMeshPoints(MAP_RECORD_MODEL(record));
++            mesh = (CollisionMesh *)MAP_RECORD_MODEL(record)->strips;
++            for (kind = 0; kind < 3; kind++) {
++                strips_left = kind == 0 ? mesh->floor_strip_count : kind == 1 ? mesh->water_strip_count : mesh->hazard_strip_count;
++                strip = EE_PTR(CollisionStrip *, kind == 0 ? mesh->floor_strips : kind == 1 ? mesh->water_strips : mesh->hazard_strips);
++                while (--strips_left != -1) {
++                    strip_point = strip->points;
++                    points_left = strip->point_count - 2;
++                    do {
++                        Collision_DropOnTriangle(EE_PTR(f32 *, strip_point[0].position), EE_PTR(f32 *, strip_point[1].position),
++                                                 EE_PTR(f32 *, strip_point[2].position), &point);
++                        if (COLLISION_RESULT->hit != 0 && y <= COLLISION_RESULT->point[1]) {
++                            return TRUE;
++                        }
++                        strip_point++;
++                    } while (--points_left != 0);
++                    strip = (CollisionStrip *)&strip_point[2];
++                }
++            }
++        }
++    }
++    return FALSE;
++}
++
+ /* Tests the player against the collision meshes of the records around him: what he touches, the walls that
+    push him back, the water surface he is in and the floor he stands on. Returns TRUE when a floor was found. */
+ int Player_CollideWithMap(void) {
+@@ -77,7 +444,7 @@ int Player_CollideWithMap(void) {
      if (step_bit) {
          if (player_state.step_remainder <= player_state.step_per_frame) {
              player_state.position.y -= player_state.step_remainder;
@@ -997,7 +1374,18 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              player_state.step_per_frame = 0.0f;
              player_state.step_remainder = 0.0f;
          } else {
-@@ -120,12 +120,12 @@ int Player_CollideWithMap(void) {
+@@ -85,6 +452,10 @@ int Player_CollideWithMap(void) {
+             player_state.position.y -= player_state.step_per_frame;
+         }
+     }
++    if (!step_bit) {
++        Player_BumpHeadOnWalls(); /* PC: a jump into a wall that hangs over */
++        Player_KeepJumpBehindWalls(&player_state.position); /* PC: the walls a jump rises past */
++    }
+     floor_height = D_00446968[0];
+     Vector_Copy(wall_point, &player_state.position);
+     found = FALSE;
+@@ -120,12 +491,12 @@ int Player_CollideWithMap(void) {
                  ((void (*)(void *))Collision_TransformMeshPoints)(model); // match: called as if it returned nothing
                  if (player_state.ground_effect_active == 0) {
                      strips_left = mesh->hazard_strip_count;
@@ -1012,7 +1400,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                            &player_state.position);
                              if (COLLISION_RESULT->hit != 0 && player_state.position.y - 230.0f <= COLLISION_RESULT->point[1]
                                  && COLLISION_RESULT->point[1] <= player_state.position.y) {
-@@ -143,13 +143,13 @@ int Player_CollideWithMap(void) {
+@@ -143,13 +514,13 @@ int Player_CollideWithMap(void) {
                      }
                  }
                  strips_left = mesh->wall_strip_count;
@@ -1029,7 +1417,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->wall_point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -165,22 +165,22 @@ int Player_CollideWithMap(void) {
+@@ -165,22 +536,22 @@ int Player_CollideWithMap(void) {
                  }
                  if (map == 0) {
                      strips_left = mesh->water_strip_count;
@@ -1057,7 +1445,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                  }
                              }
                              strip_point++;
-@@ -196,12 +196,12 @@ int Player_CollideWithMap(void) {
+@@ -196,12 +567,12 @@ int Player_CollideWithMap(void) {
                      continue;
                  }
                  strips_left = mesh->floor_strip_count;
@@ -1072,7 +1460,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                        &COLLISION_SCRATCH->point, reach);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < floor_height) {
                              found = TRUE;
-@@ -226,7 +226,7 @@ int Player_CollideWithMap(void) {
+@@ -226,7 +597,7 @@ int Player_CollideWithMap(void) {
              if (drop < 16.666666f) {
                  player_state.position.y = floor_height;
              } else {
@@ -1081,7 +1469,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                  player_state.step_per_frame = 16.666666f;
                  player_state.position.y -= 16.666666f;
                  player_state.step_remainder = drop - 16.666666f + 5.0f;
-@@ -239,15 +239,15 @@ int Player_CollideWithMap(void) {
+@@ -239,15 +610,15 @@ int Player_CollideWithMap(void) {
          }
      }
      if (((s32)(player_state.status_bits >> 33) & 1) || found) {
@@ -1100,7 +1488,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
      }
      if (player_state.ground_effect_active == 0) {
          player_state.ground_effect_frames = 0;
-@@ -295,16 +295,16 @@ void Player_PushOutOfWalls(void) {
+@@ -295,16 +666,16 @@ void Player_PushOutOfWalls(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1122,7 +1510,15 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -360,15 +360,15 @@ void Player_FindFloorMaterial(void) {
+@@ -323,6 +694,7 @@ void Player_PushOutOfWalls(void) {
+     }
+     player_state.position.x = point->x;
+     player_state.position.z = point->z;
++    Player_KeepJumpBehindWalls(&player_state.position); /* PC: the walls a jump rises past */
+ }
+ 
+ /* Finds the floor triangle under the player (the highest one within 10 below his feet; y grows downward) in
+@@ -360,15 +732,15 @@ void Player_FindFloorMaterial(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1142,7 +1538,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                                        &COLLISION_SCRATCH->point, 10.0f);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < lowest) {
                              lowest = COLLISION_RESULT->point[1];
-@@ -459,7 +459,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -459,7 +831,7 @@ void Player_CollideWithEntities(int climb) {
                  }
                  player_state.position.y = top;
                  stepped = TRUE;
@@ -1151,7 +1547,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
              }
          }
          player_state.position.y -= 1.0f;
-@@ -470,10 +470,10 @@ void Player_CollideWithEntities(int climb) {
+@@ -470,10 +842,10 @@ void Player_CollideWithEntities(int climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1164,7 +1560,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
          }
      }
      for (entity = active_entities_head; entity != NULL; entity = entity->next) {
-@@ -504,7 +504,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -504,7 +876,7 @@ void Player_CollideWithEntities(int climb) {
                  if (entity->spawn_info->type_id == 0x9B && i != 3) {
                      continue;
                  }
@@ -1173,7 +1569,67 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
                  Vector_Copy(position, point);
                  if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                      radius = body->radius * ENTITY_MODEL(entity)->scale_x;
-@@ -563,10 +563,10 @@ void Player_CollideWithMapObjects(s32 climb) {
+@@ -536,6 +908,59 @@ void Player_CollideWithEntities(int climb) {
+    higher, so a low object is stepped onto; a step higher than 16.67 is taken over several frames
+    (status bit 33). An object touched for the first time starts the timed flag its definition
+    names. */
++/* PC: Gameplay Changes: how far the objects push a body (230 high, 100 round) out from (x, y, z) */
++static f32 objects_push_at(f32 x, f32 y, f32 z) {
++    f32 body[4];
++    void *touched = player_state.touched_map_object;
++
++    body[0] = x;
++    body[1] = y;
++    body[2] = z;
++    body[3] = 1.0f;
++    Collision_PushOutOfObjects(body, 0, 230.0f, 100.0f);
++    player_state.touched_map_object = touched;
++    return sqrtf((body[0] - x) * (body[0] - x) + (body[2] - z) * (body[2] - z));
++}
++
++/* PC: Gameplay Changes: a fall onto a map object whose top is no floor (Collision_StandOnObjects finds none), or
++   a rise into one that hangs over (a table's top, an arch), is pushed out sideways by Collision_PushOutOfObjects,
++   to the nearest side: often clean through to the far one, a shove of up to 140 (tools/jump_test.py). The game
++   never moved the player up or down into one; a jump does. So when the objects push him from where he is now
++   much further than from the height he was at a frame ago, at the same place (the rise or fall took him into
++   it, not a walk against its side), he stops at it instead, at the nearest height they push him no further
++   from, found by halving: coming down he lands on it, going up he bumps his head and starts falling. */
++static void Player_LandOnObjectTop(void) {
++    f32 x = player_state.position.x;
++    f32 z = player_state.position.z;
++    f32 clear = player_previous.position.y;
++    f32 into = player_state.position.y;
++    f32 side;
++    s32 i;
++
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || !((s32)(player_state.status_bits >> 34) & 1) ||
++        into == clear) {
++        return;
++    }
++    side = objects_push_at(x, clear, z) + 8.0f; /* (a walk against its side pushes too) */
++    if (objects_push_at(x, into, z) <= side) {
++        return;
++    }
++    for (i = 0; i < 8; i++) {
++        f32 middle = (clear + into) * 0.5f;
++
++        if (objects_push_at(x, middle, z) > side) {
++            into = middle;
++        } else {
++            clear = middle;
++        }
++    }
++    if (player_state.position.y > player_previous.position.y) {
++        player_state.status_bits &= ~(1LL << 34); /* (y grows downward: coming down) */
++    }
++    player_state.position.y = clear;
++    player_state.fall_speed = 0.0f;
++}
++
+ void Player_CollideWithMapObjects(s32 climb) {
+     f32 old_position[4];
+     s32 hit = FALSE;
+@@ -563,15 +988,16 @@ void Player_CollideWithMapObjects(s32 climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1186,6 +1642,12 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..e90f4ebda9b25b0569c71812a5006210
          } else {
              Vector_Copy(&player_state, old_position);
          }
+     }
+     if (!((s32)(player_state.status_bits >> 33) & 1)) {
++        Player_LandOnObjectTop(); /* PC: Gameplay Changes: coming down onto an object, not pushed through it */
+         Collision_PushOutOfObjects((f32 *)&player_state, 0, 230.0f, 100.0f);
+     }
+     if (player_state.touched_map_object != 0 && player_state.touched_map_object != player_previous.touched_map_object) {
 diff --git a/src/game/player/player_items.c b/src/game/player/player_items.c
 index de8c2b9e63010c554f3b2b4087ebff2d25334ada..eb8a4aa4d3533ddc4ed5719e22a0fc8899d5a838 100644
 --- a/src/game/player/player_items.c
@@ -1470,10 +1932,10 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3cced6285 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e201144229 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
-@@ -8,9 +8,20 @@
+@@ -8,9 +8,23 @@
  #include "map/map.h"
  #include "model/model.h"
  #include "player/player.h"
@@ -1483,6 +1945,9 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
 +#include "port/walk_keys.h" /* PC: W A S D as the game's walking buttons */
 +#include "port/host.h" /* PC: the movement and stamina mods */
 +#include "port/cheats.h" /* PC: the Cheats tab's toggles */
++#include "port/platform.h" /* PC: port_vblank_count (KF4_PLAYER_TRACE) */
++#include <stdio.h>  /* PC: KF4_PLAYER_TRACE */
++#include <stdlib.h> /* PC: getenv (KF4_PLAYER_TRACE) */
 +#include "input/pad.h"
  #include "effect/shot.h"
  #include "sound/sound.h"
@@ -1494,7 +1959,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  
  static s32 swing_magic_frames;                    /* 0x447114 frames the swing-cast magic still runs */
  static s32 swing_magic_id;                        /* 0x447118 magic id cast from the swing */
-@@ -35,7 +46,8 @@ extern SoundLoadQueue sound_load_queue;
+@@ -35,7 +49,8 @@ extern SoundLoadQueue sound_load_queue;
  extern u16 pad_state[];
  extern u8 item_counts[];
  extern s8 game_options[];
@@ -1504,7 +1969,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  extern int current_map_slot;
  extern u32 frame_counter;
  extern int sacrificial_mask_cooldown;              /* frames until the item 0x32 may launch its effect again */
-@@ -52,11 +64,38 @@ extern u16 step_right_button;              /* step right */
+@@ -52,11 +67,81 @@ extern u16 step_right_button;              /* step right */
  extern u16 step_left_button;              /* step left */
  extern u16 look_down_button;              /* look down */
  extern u16 look_up_button;              /* look up */
@@ -1539,11 +2004,54 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
 +extern u16 pause_button; /* PC: for the keyboard's Play actions */
 +void Game_StorePlayerPrefs(void); /* PC: core/game.c */
 +
-+#define JUMP_SPEED 40.0f /* PC: Jump's upward speed a frame (Player_Move) */
++/* PC: Gameplay Changes: a gentler fall and a floatier jump (Player_Move). The game's own gravity on the ground
++   (player_gravity[0], 6.67 a frame each frame at 30 frames a second, the player 230 high) is near five times
++   the earth's; FALL_GRAVITY is near 1.6 times. Falls hurt as they did from the same height: the speed the
++   game's fall damage, landing dip and deadly fall read is the speed its own gravity would have given
++   (fall_speed_as_game). A jump rises at JUMP_SPEED less JUMP_RISE_GRAVITY a frame and hangs at the top
++   (half the gravity while slower than JUMP_HANG_SPEED): about 160 high and 0.9 s in the air. The first frame
++   off the ground keeps the game's gravity: it is how far down the floor is looked for, walking down a slope. */
++#define FALL_GRAVITY 2.2f
++#define JUMP_SPEED 23.0f
++#define JUMP_RISE_GRAVITY 1.8f
++#define JUMP_HANG_SPEED 3.5f
++
++/* PC: KF4_PLAYER_TRACE=1: a line on stdout for each frame of Player_Move ("PT vblank x y z fs= ws= ss= fp=x,z
++   b33= b34= st= obj=": the fall, walk and side speeds, the floor's push, the step and air bits, the step left,
++   standing on a map object), and one for each stage of its collision ("PS stage x y z"), for tools/jump_test.py */
++static int player_trace_on(void) {
++    static int on = -1;
++
++    if (on < 0) {
++        on = getenv("KF4_PLAYER_TRACE") != NULL;
++    }
++    return on;
++}
++
++static void Player_TraceStage(const char *stage) {
++    if (player_trace_on()) {
++        printf("PS %s %.1f %.1f %.1f\n", stage, player_state.position.x, player_state.position.y, player_state.position.z);
++    }
++}
++
++static void Player_TraceFrame(void) {
++    if (player_trace_on()) {
++        printf("PT %llu %.1f %.1f %.1f fs=%.2f ws=%.1f ss=%.1f fp=%.1f,%.1f b33=%d b34=%d st=%.1f obj=%d\n",
++               (unsigned long long)port_vblank_count(), player_state.position.x, player_state.position.y,
++               player_state.position.z, player_state.fall_speed, player_state.walk_speed, player_state.strafe_speed,
++               player_state.floor_push.x, player_state.floor_push.z, (int)((player_state.status_bits >> 33) & 1),
++               (int)((player_state.status_bits >> 34) & 1), player_state.step_remainder,
++               player_state.floor_map_object != 0);
++    }
++}
++
++static f32 fall_speed_as_game(f32 speed) {
++    return port_gameplay_changes() ? speed * sqrtf(6.6666665f / FALL_GRAVITY) : speed;
++}
  
  /* The player's movement tables, tint colours, weapon tip and held item handlers (this file's scratch). */
  /* 0x413DE0 the top speed of each row of the movement tables (see movement_row) */
-@@ -86,9 +125,6 @@ void (*item_step_handlers[8])(u16, u16) = {
+@@ -86,9 +171,6 @@ void (*item_step_handlers[8])(u16, u16) = {
      (void (*)(u16, u16))Player_HolsterWeapon, 0, 0, 0,
  };
  
@@ -1553,7 +2061,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  int Sound_PlayFootstep(int);
  int Sound_PlayCommon(int);
  int Attack_LaunchMagicEffect(u16, void *, void *, void *, void *);
-@@ -114,8 +150,7 @@ void Attack_WearWeapon(int, int);
+@@ -114,8 +196,7 @@ void Attack_WearWeapon(int, int);
  void Attack_WearWornItem(int idx, int amount);
  
  extern u8 spell_levels[6][5];
@@ -1563,7 +2071,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  extern LevelRecord weapon_level_records[70];
  extern LevelDef item_name_defs[0x17C];
  
-@@ -253,6 +288,17 @@ void Player_Update(void) {
+@@ -253,6 +334,17 @@ void Player_Update(void) {
      }
      held = pad_state[0];
      pressed = pad_state[1];
@@ -1581,7 +2089,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      player_previous = player_state;
  
      PLAYER_STATUS(&player_state)->bit35 = FALSE;
-@@ -378,8 +424,15 @@ void Player_Update(void) {
+@@ -378,8 +470,15 @@ void Player_Update(void) {
      }
      if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1)) {
          Player_Move(held, pressed);
@@ -1599,7 +2107,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
          Player_UpdateBreath();
          Player_UpdateAilmentImmunity();
          Player_UpdateDying();
-@@ -515,7 +568,7 @@ void Player_Update(void) {
+@@ -515,7 +614,7 @@ void Player_Update(void) {
      game_status.movement_input_enabled = 1;
  }
  
@@ -1608,7 +2116,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  
  /* Draws the colours that lie over the screen (PlayerScreenTint). */
  void Player_DrawScreenTints(void) {
-@@ -784,7 +837,7 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
+@@ -784,7 +883,7 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
              player_state.magic1_motion_reached = 0;
              player_state.magic2_motion_reached = 0;
              player_state.item_action_step = 1;
@@ -1617,7 +2125,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
              swing_magic_frames = 0;
              player_state.power_gauge = 0;
              player_state.magic1_asked = 0;
-@@ -890,11 +943,10 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
+@@ -890,11 +989,10 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
      }
  }
  
@@ -1630,7 +2138,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  }
  
  /* Handler of an item that shoots: on the button, starts the motion and launches the item's shot. */
-@@ -921,7 +973,7 @@ void Player_FireProjectile(u16 held, u16 pressed) {
+@@ -921,7 +1019,7 @@ void Player_FireProjectile(u16 held, u16 pressed) {
      }
  }
  
@@ -1639,7 +2147,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  static u8 D_0057A348[8] __attribute__((section(".bss")));  /* 0x57A348 the eight bytes before the requests */
  static Unk1B1470Request bow_shot_requests[32];                     /* 0x57A350 the bow's requests, one per shot */
  
-@@ -1019,11 +1071,12 @@ void Player_HolsterWeapon(void) {
+@@ -1019,11 +1117,12 @@ void Player_HolsterWeapon(void) {
      ModelMotion_Step(WEAPON_MODEL);
      if (MODEL_CHANNEL(WEAPON_MODEL)->blend_left == 0) {
          Effect_FreePlayerWeaponKinds();
@@ -1654,7 +2162,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  
  int Player_CanFireAtAim(void) {
      float vec[4];
-@@ -1039,8 +1092,6 @@ int Player_CanFireAtAim(void) {
+@@ -1039,8 +1138,6 @@ int Player_CanFireAtAim(void) {
      return result;
  }
  
@@ -1663,7 +2171,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  
  void Player_UpdateWeaponAim(void) {
      float vec[4];
-@@ -1060,11 +1111,6 @@ extern f32 identity_matrix[16];
+@@ -1060,25 +1157,49 @@ extern f32 identity_matrix[16];
  
  /* the pad bits of each control */
  
@@ -1675,7 +2183,11 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  float Angle_Wrap(float);
  int Angle_Approach(float *, float, float);
  int Sound_PlayMap(int);
-@@ -1074,8 +1120,8 @@ void Player_FindFloorMaterial(void);
+ int Player_CollideWithMap(void);
++int Player_AnythingBelow(f32 x, f32 y, f32 z); /* PC: player_collision.c */
++void Player_StopCrossingWalls(void); /* PC: player_collision.c */
+ void Player_PushOutOfWalls(void);
+ void Player_FindFloorMaterial(void);
  void Player_CollideWithEntities(int);
  void Player_CollideWithMapObjects(int);
  
@@ -1686,7 +2198,37 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  
  #define STEP_LENGTH 25.0f
  
-@@ -1167,6 +1213,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
++/* PC: Gameplay Changes: this frame's move (player_previous to player_state) taken back if it crosses a wall below
++   his feet (Player_StopCrossingWalls), or, when `check_below` (not on a map object), if it leaves for a place with
++   nothing under it, out of the world, from one with something. A jump lands on things the game never let him
++   reach (a fence's top), from which a push can throw him over the edge of the world or onto a cliff's edge the
++   game kept him from. Before the floor's search `check_below` is his being in the air: whether a walk takes him
++   onto a map object (a bridge) is not known yet. After it, a move taken back from a floor he stood on leaves
++   him standing there. */
++static void Player_GuardMove(s32 check_below, s32 after) {
++    if (!port_gameplay_changes() || player_state.death_timer != 0) {
++        return;
++    }
++    Player_StopCrossingWalls();
++    if (check_below &&
++        (player_state.position.x != player_previous.position.x || player_state.position.z != player_previous.position.z) &&
++        !Player_AnythingBelow(player_state.position.x, player_state.position.y - 1.0f, player_state.position.z) &&
++        (player_previous.floor_map_object != 0 ||
++         Player_AnythingBelow(player_previous.position.x, player_previous.position.y - 1.0f, player_previous.position.z))) {
++        player_state.position.x = player_previous.position.x;
++        player_state.position.z = player_previous.position.z;
++        if (after && !((s32)(player_previous.status_bits >> 34) & 1) && player_previous.floor_map_object == 0) {
++            player_state.position.y = player_previous.position.y;
++            player_state.fall_speed = 0.0f;
++            player_state.status_bits &= ~(0x8000LL << 19);
++        }
++    }
++}
++
+ /* Moves the player for one frame: the pad bits in `buttons` turn, look and walk; then gravity,
+    collision in steps of 25 units, landing, and the push of the floor. */
+ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1167,6 +1288,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      if ((s32)(player_state.status_bits >> 35) & 1) {
          top_speed *= 1.6f;
      }
@@ -1700,7 +2242,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      if ((s32)(player_state.status_bits >> 36) & 1) {
          buttons &= look_down_button | look_up_button;
      }
-@@ -1348,6 +1401,30 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1348,13 +1476,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -1731,13 +2273,21 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      /* falling */
      if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1) && !((s32)(player_state.status_bits >> 36) & 1)) {
          if ((s32)(player_state.status_bits >> 33) & 1) {
-@@ -1355,6 +1432,15 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+             player_state.fall_speed = 0.0f;
          } else if (player_state.death_timer == 0) {
++            /* PC: the gentler fall and floatier jump (above); not on a frame that began on the ground, whose
++               gravity is how far below the feet the floor is looked for (walking down a slope or a step) */
++            if (port_gameplay_changes() && row <= 1 && ((s32)(player_previous.status_bits >> 34) & 1)) {
++                gravity = player_state.fall_speed < 0.0f ? JUMP_RISE_GRAVITY : FALL_GRAVITY;
++                if (ABS(player_state.fall_speed) < JUMP_HANG_SPEED) {
++                    gravity *= 0.5f;
++                }
++            }
              player_state.fall_speed += gravity;
          }
 +        /* PC: Gameplay Changes: Jump (port_controls_take_jump), from the ground only (last frame ended on a floor:
 +           bit 34 clear), not on a ladder, in water or a slow ground; up at JUMP_SPEED a frame, the game's own
-+           gravity bringing it down (about 120 high, 0.4 s). The floor's search (Player_CollideWithMap) reaches
++           gravity bringing it down (FALL_GRAVITY and the rest, above). The floor's search (Player_CollideWithMap) reaches
 +           75 above the feet less the rise, so the rise stays under 75 and the floor left is not found again. */
 +        if (port_gameplay_changes() && player_state.death_timer == 0 && row <= 1 &&
 +            !((s32)(player_previous.status_bits >> 34) & 1) && !((s32)(player_state.status_bits >> 33) & 1) &&
@@ -1747,7 +2297,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      } else {
          player_state.fall_speed = 0.0f;
      }
-@@ -1365,6 +1451,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1365,6 +1534,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          delta.x *= 0.5f;
          delta.y *= 0.5f;
      }
@@ -1769,7 +2319,49 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      player_state.rotation.y = Angle_Wrap(player_state.rotation.y + delta.y);
      player_state.rotation.x += delta.x;
      if (player_state.rotation.x > 1.012291f) {
-@@ -1447,7 +1548,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1405,10 +1589,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+                 Vector_Add(&player_state, &player_state, &delta);
+             }
+         }
++        /* PC: before the floor is looked for, so that it is looked for where he stays */
++        Player_TraceStage("moved");
++        Player_GuardMove(((s32)(player_previous.status_bits >> 34) & 1) || player_previous.floor_map_object != 0, FALSE);
++        Player_TraceStage("guard");
+         Player_CollideWithEntities(1);
++        Player_TraceStage("entities");
+         if (!((s32)(player_state.status_bits >> 36) & 1)) {
+             Player_CollideWithMap();
++            Player_TraceStage("map");
+             Player_CollideWithMapObjects(1);
++            Player_TraceStage("objects");
+             if (player_state.floor_material == 6 && player_state.floor_map_object != 0 && ((MapObject *)player_state.floor_map_object)->definition->kind == 12) {
+                 Player_FindFloorMaterial();
+             }
+@@ -1421,11 +1612,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+                             Sound_PlayMap(0x38);
+                         }
+                     }
+-                    if (player_previous.fall_speed >= 66.666664f) {
+-                        Player_TakeFallDamage(player_previous.fall_speed);
++                    if (fall_speed_as_game(player_previous.fall_speed) >= 66.666664f) { /* PC: as the game's gravity would */
++                        Player_TakeFallDamage(fall_speed_as_game(player_previous.fall_speed));
+                         if (!((s32)(player_state.status_bits >> 38) & 1) && player_state.ground_effect_kind != 4) {
+                             player_state.status_bits |= PLAYER_FLAG_37;
+-                            player_state.landing_dip_depth = player_previous.fall_speed * 0.5f;
++                            player_state.landing_dip_depth = fall_speed_as_game(player_previous.fall_speed) * 0.5f;
+                             if (player_state.landing_dip_depth > 150.0f) {
+                                 player_state.landing_dip_depth = 150.0f;
+                             }
+@@ -1440,6 +1631,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+                 player_state.airborne_start_y = player_previous.position.y;
+             }
+         }
++        /* PC: and once more after the pushes of the map objects, the floor's search done */
++        Player_GuardMove(player_state.floor_map_object == 0, TRUE);
+         if (player_state.map_index == 0xFFFF) {
+             player_state.map_index = 0;
+             player_state.record_flag_block = 0;
+@@ -1447,7 +1640,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      }
  
      if ((s32)(player_state.status_bits >> 37) & 1) {
@@ -1778,16 +2370,17 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
          if (player_state.landing_dip_frame++ >= player_state.landing_dip_frames) {
              player_state.status_bits &= ~PLAYER_FLAG_37;
              player_state.landing_dip_offset = 0.0f;
-@@ -1500,7 +1601,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1500,7 +1693,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
 -    if (player_state.death_timer == 0 && player_state.fall_speed > 1000.0f) {
-+    if (player_state.death_timer == 0 && player_state.fall_speed > 1000.0f && !port_invincible()) { /* PC: --invincible */
++    Player_TraceFrame(); /* PC: KF4_PLAYER_TRACE */
++    if (player_state.death_timer == 0 && fall_speed_as_game(player_state.fall_speed) > 1000.0f && !port_invincible()) { /* PC: --invincible */
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -1509,7 +1610,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1509,7 +1703,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
  
  /* What the ground under the player does to him: death, poison (by chance or at once), damage, or experience. */
  void Player_ApplyGroundEffects(void) {
@@ -1796,7 +2389,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,10 +1676,11 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,10 +1769,11 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -1809,7 +2402,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      if (amount > 0) {
          Player_TakeDamage(amount);
          if (player_state.equipment[EQUIP_BOOT] != ITEM_WORN_INDEX(ITEM_ABSORPTION_BOOTS)) {
-@@ -1608,7 +1710,7 @@ void Player_StopWalking(void) {
+@@ -1608,7 +1803,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -1818,7 +2411,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1725,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1818,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -1827,7 +2420,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1830,7 +1932,7 @@ void Player_UpdateStatus(void) {
+@@ -1830,7 +2025,7 @@ void Player_UpdateStatus(void) {
  
      if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -1836,7 +2429,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
              if (player_state.power_gauge < 0) {
                  player_state.power_gauge = 0;
              }
-@@ -1842,7 +1944,7 @@ void Player_UpdateStatus(void) {
+@@ -1842,7 +2037,7 @@ void Player_UpdateStatus(void) {
                      if (rate < 20) {
                          rate = 20;
                      }
@@ -1845,7 +2438,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
                      if (player_state.power_gauge > GAUGE_FULL) {
                          player_state.power_gauge = GAUGE_FULL;
                      }
-@@ -1854,6 +1956,10 @@ void Player_UpdateStatus(void) {
+@@ -1854,6 +2049,10 @@ void Player_UpdateStatus(void) {
          } else {
              player_state.power_gauge = 0;
          }
@@ -1856,7 +2449,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..071fe27c4b5145643f094ca1958710f3
      }
      if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
-@@ -1887,6 +1993,12 @@ void Player_UpdateStatus(void) {
+@@ -1887,6 +2086,12 @@ void Player_UpdateStatus(void) {
      }
      if ((u16)player_state.timed_flags[5] != 0) {
          player_state.magic_gauge = 0;
