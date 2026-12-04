@@ -746,8 +746,11 @@ void main() {
         // (the cell: a power of two of texels, or of a texel's halves, about one pixel a side, 1 to 2 of them: the
         // texel's level that fits the pixel, so the cells keep their size on the screen near or far, pinned to the
         // texture; the retro pass makes them a block's size)
-        float texels = max(max(length(kdx), length(kdy)), 1.0 / 1024.0);
-        float level = clamp(ceil(log2(texels)), -8.0, 8.0);
+        // (each of the texture's axes its own level, Faultline's per-axis texels: on a floor seen at a slant the texels
+        // are long one way and thin the other, and one level for both made cells far under a pixel the thin way, which
+        // the blocks sampled into lines)
+        vec2 texels = max(vec2(length(vec2(kdx.x, kdy.x)), length(vec2(kdx.y, kdy.y))), vec2(1.0 / 1024.0));
+        vec2 level = clamp(ceil(log2(texels)), vec2(-8.0), vec2(8.0));
         uvec2 at = uvec2(ivec2(floor(uv * exp2(-level)))) & 255u;
         pcr_key = (pc.flags & PCR_F_TME) != 0u && (pc.factors & SCN_SCREEN_KEY) == 0u ? vec4(vec2(at) / 255.0, 1.0, 0.0)
                                                                                        : vec4(0.0);

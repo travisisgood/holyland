@@ -376,8 +376,15 @@ void set_retro_pixel(int pixel) {
     changed();
 }
 void describe_retro_pixel(int pixel, char *out, size_t size) {
-    std::snprintf(out, size, pixel == 1 ? "1x (PS2)" : "%dx", pixel);
+    if (pixel <= 1) {
+        std::snprintf(out, size, "1x (Native)");
+    } else if (pixel == 2) {
+        std::snprintf(out, size, "2x (PS2)");
+    } else {
+        std::snprintf(out, size, "%dx", pixel);
+    }
 }
+const Choice dither_modes[] = {{"Screen", 0}, {"Surface-Stable", 1}};
 int get_retro_dither() {
     return port_settings.retro_dither;
 }
@@ -526,8 +533,11 @@ const SettingRow display_rows[] = {
      "below.",
      RowKind::number, {}, {0, 0, 1}, get_retro_palette, set_retro_palette, nullptr, describe_retro_palette,
      retro_shown, nullptr, nullptr, nullptr, -1, retro_palette_count},
-    {"Pixel Size", "How big each pixel is, in the PS2's pixels. 1x keeps the PS2's resolution.", RowKind::number, {},
-     {1, 8, 1}, get_retro_pixel, set_retro_pixel, nullptr, describe_retro_pixel, retro_shown},
+    {"Pixel Size",
+     "How big each pixel is.\n1x: your screen's own pixels.\n2x: the PS2's pixels.\n3x and up: two or more of the "
+     "PS2's to a side.",
+     RowKind::number, {}, {1, PORT_RETRO_PIXEL_MOST, 1}, get_retro_pixel, set_retro_pixel, nullptr,
+     describe_retro_pixel, retro_shown},
     {"Colour Levels",
      "With no palette: the shades each of red, green and blue is limited to.\nFull Colour: no limit.",
      RowKind::number, {}, {0, 16, 1}, get_retro_levels, set_retro_levels, nullptr, describe_retro_levels,
@@ -539,11 +549,13 @@ const SettingRow display_rows[] = {
      retro_shown},
     {"Dither Pattern", "The pattern the colours are mixed in.", RowKind::choice, retro_patterns, {}, get_retro_pattern,
      set_retro_pattern, nullptr, nullptr, retro_dithers},
-    {"Surface-Stable Dither",
-     "On: the pattern is pinned to the walls, floors and models, one step a texture pixel, so it holds still as you "
-     "move. Off: it is laid on the screen, and the world slides under it.",
-     RowKind::toggle, on_off, {}, get_retro_surface, set_retro_surface, nullptr, nullptr, retro_dithers},
-    {"Dither Size", "How many of the big pixels each step of the pattern covers.", RowKind::number, {}, {1, 8, 1},
+    {"Dither Mode",
+     "Screen: the pattern is laid on the screen, and the world slides under it as you move.\nSurface-Stable: the "
+     "pattern is pinned to the walls, floors, creatures and items, so it holds still on them as you move. The sky and "
+     "your weapon keep the screen's pattern.",
+     RowKind::choice, dither_modes, {}, get_retro_surface, set_retro_surface, nullptr, nullptr, retro_dithers},
+    {"Dither Size", "How many pixels (of Pixel Size) each step of the pattern covers, a side.", RowKind::number, {},
+     {1, 8, 1},
      get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
     {"Keep Small Steps Hard",
      "Off: every step between two colours is dithered.\nOtherwise steps between colours closer than this stay hard, "

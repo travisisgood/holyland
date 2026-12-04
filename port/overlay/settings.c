@@ -6,7 +6,7 @@
                     "deinterlace": true, "progressive": true, "anti_blur": true, "adapt_width": true,
                     "whole_frame": true, "seamless_scroll": true, "flicker_filter": false, "interlaced_menus": false,
                     "screen_shader": "off", "crt_mask": 1, "crt_curvature": false, "crt_scanlines": 72,
-                    "crt_brightness": 100, "retro": false, "retro_palette": "Holyland 32", "retro_pixel": 2,
+                    "crt_brightness": 100, "retro": false, "retro_palette": "Holyland 32", "retro_pixel_size": 2,
                     "retro_dither": 50, "retro_pattern": 0, "retro_cell": 1, "retro_levels": 0, "retro_hard_steps": 0,
                     "retro_surface": true,
                     "widescreen": "off", "widescreen_hud": "corner", "fov": 64, "frame_rate": 30, "tearing": false,
@@ -601,7 +601,8 @@ void port_settings_load(void) {
             strcpy(s->retro_palette, palette);
         }
     }
-    s->retro_pixel = (int)read_number(display, "retro_pixel", s->retro_pixel, 1, 8);
+    /* ("retro_pixel" was the PS2's pixels a side, 1 to 8: now 1 is the window's own, 2 the PS2's. A new key) */
+    s->retro_pixel = (int)read_number(display, "retro_pixel_size", s->retro_pixel, 1, PORT_RETRO_PIXEL_MOST);
     s->retro_dither = (int)read_number(display, "retro_dither", s->retro_dither, 0, 100);
     s->retro_pattern = (int)read_number(display, "retro_pattern", s->retro_pattern, 0, PORT_RETRO_PATTERNS - 1);
     s->retro_cell = (int)read_number(display, "retro_cell", s->retro_cell, 1, 8);
@@ -1069,7 +1070,7 @@ void port_settings_save(void) {
     put(display, "crt_brightness", cJSON_CreateNumber(s->crt_brightness));
     put(display, "retro", cJSON_CreateBool(s->retro));
     put(display, "retro_palette", cJSON_CreateString(s->retro_palette));
-    put(display, "retro_pixel", cJSON_CreateNumber(s->retro_pixel));
+    put(display, "retro_pixel_size", cJSON_CreateNumber(s->retro_pixel));
     put(display, "retro_dither", cJSON_CreateNumber(s->retro_dither));
     put(display, "retro_pattern", cJSON_CreateNumber(s->retro_pattern));
     put(display, "retro_cell", cJSON_CreateNumber(s->retro_cell));

@@ -210,9 +210,12 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
 (travisisgood/MVQ, `gl_shaders.h`), written again; its dither 50% by default too, but no gate on small gaps (Faultline's 0.035 left most steps of
   the built-in palettes, 0.01 to 0.04 apart, undithered: `retro_hard_steps`, Keep Small Steps Hard, 0 by default).
 
-- A pass before any screen shader (`present_vk_screen.cpp`'s `draw_retro`, `shaders/screen_retro.frag`): the
-  picture into an RGBA8 image a texel a block (the PS2's 640 x 448 at Pixel Size 1, whatever the renderer's scale),
-  each block the average of up to 4 x 4 of its texels in linear light. The screen shader then reads that image in
+- Two stages before any screen shader, each its own as Faultline's pixelate pass and palette pass are
+  (`present_vk_screen.cpp`'s `draw_retro`): `shaders/screen_pixelate.frag` the picture into pixels of Pixel Size
+  (`retro_pixel_size`: 1 the letterbox's own window pixels, 2 the PS2's 640 x 448, 3 to 9 two to eight of those; each
+  the average of up to 4 x 4 of the picture's texels in linear light), colour only; then `shaders/screen_retro.frag`
+  each of those pixels into the palette, dithered, a decision a whole pixel (Dither Size pixels a cell, on the screen
+  or, Dither Mode Surface-Stable, on the surfaces' keys grouped to the same size). The screen shader then reads that image in
   the picture's place, so the CRT shaders show the blocks; with none on, `shaders/screen_plain.frag` shows them as
   sharp squares. Menus and the overlay draw over it untouched.
 - The palette: `<data>/palettes/<name>.png` (or .bmp, .tga; `port/platform/retro.c`, read with stb_image), its opaque

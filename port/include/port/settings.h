@@ -46,7 +46,7 @@ typedef struct {
     /* The retro look (port/include/port/retro.h): the picture snapped to a palette and dithered, in blocks */
     int retro;              /* on (off) */
     char retro_palette[64]; /* a built-in palette ("Holyland 32") or an image in <data>/palettes/ without .png; "" none */
-    int retro_pixel;        /* a block's size in the game's pixels, 1 to 8 (2) */
+    int retro_pixel;        /* Pixel Size: 1 the window's own pixels, 2 the PS2's, 3 to 9 two to eight of them (2) */
     int retro_dither;       /* how much of each gap between two colours is dithered, percent (50) */
     int retro_pattern;      /* the dither pattern, 0 to PORT_RETRO_PATTERNS - 1 (0, Bayer 16x16) */
     int retro_cell;         /* a dither cell's size in blocks, 1 to 8 (1) */

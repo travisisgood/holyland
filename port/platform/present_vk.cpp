@@ -907,7 +907,7 @@ void free_sharpen() {
 // The picture (view, w x h, not sharpened) sharpened by strength into the render pass's image at x, y (the pass begun)
 // The retro look's draw (port/include/port/retro.h) for a picture of picture_w x picture_h, from the settings: its
 // palette read again whenever the name changes (once: a missing one is logged once, and drawn as no palette)
-ScreenVkRetro retro_draw(int picture_w, int picture_h, uint64_t key_view) {
+ScreenVkRetro retro_draw(int picture_w, int picture_h, int window_w, int window_h, uint64_t key_view) {
     static PortRetroPalette palette;
     static char loaded[sizeof(port_settings.retro_palette)] = "";
     static bool tried = false;
@@ -920,14 +920,22 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h, uint64_t key_view) {
         serial++;
     }
     const int scale_x = std::max(port_gs_native_scale_x(), 1), scale_y = std::max(port_gs_native_scale(), 1);
-    const int pixel = std::clamp(port_settings.retro_pixel, 1, 8);
+    // (Pixel Size: 1 the window's own pixels, 2 the PS2's, 3 and on that many less one of the PS2's to a side)
+    const int pixel = std::clamp(port_settings.retro_pixel, 1, PORT_RETRO_PIXEL_MOST) - 1;
     const int game_w = std::max(picture_w / scale_x, 1), game_h = std::max(picture_h / scale_y, 1);
     ScreenVkRetro r = {};
     r.on = true;
-    r.blocks_w = (game_w + pixel - 1) / pixel;
-    r.blocks_h = (game_h + pixel - 1) / pixel;
-    r.block_w = float(scale_x * pixel); // (the last blocks partly past the picture's edge, clamped to it)
-    r.block_h = float(scale_y * pixel);
+    if (pixel == 0) {
+        r.blocks_w = std::max(window_w, 1); // (the letterbox's pixels, each a window pixel)
+        r.blocks_h = std::max(window_h, 1);
+        r.block_w = float(picture_w) / float(r.blocks_w);
+        r.block_h = float(picture_h) / float(r.blocks_h);
+    } else {
+        r.blocks_w = (game_w + pixel - 1) / pixel;
+        r.blocks_h = (game_h + pixel - 1) / pixel;
+        r.block_w = float(scale_x * pixel); // (the last blocks partly past the picture's edge, clamped to it)
+        r.block_h = float(scale_y * pixel);
+    }
     r.palette = &palette;
     r.palette_serial = serial;
     r.key = port_settings.retro_surface ? VkImageView(key_view) : VK_NULL_HANDLE;
@@ -2025,7 +2033,7 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         screen.scanlines = float(port_settings.crt_scanlines) / 100.0f;
         screen.brightness = float(port_settings.crt_brightness) / 100.0f;
         if (retro) {
-            screen.retro = retro_draw(int(scanout.width), int(scanout.height), scanout.key_view);
+            screen.retro = retro_draw(int(scanout.width), int(scanout.height), w, h, scanout.key_view);
         }
         // (the PC renderer's picture written before, read by the fragment shaders)
         VkMemoryBarrier read = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};

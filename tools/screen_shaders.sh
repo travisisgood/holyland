@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../port/platform/shaders"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 shaders=(fullscreen.vert screen_scanlines.frag screen_crt.frag screen_crt_curved.frag screen_hyllian_lines.frag
-         screen_hyllian.frag screen_plain.frag screen_retro.frag)
+         screen_hyllian.frag screen_plain.frag screen_pixelate.frag screen_retro.frag)
 for shader in "${shaders[@]}"; do
     name="${shader//./_}_spirv"
     glslangValidator -V --target-env vulkan1.0 --vn "$name" -o "$work/$name.h" "$shader" >/dev/null

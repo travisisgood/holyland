@@ -11,6 +11,7 @@ extern "C" {
 
 #define PORT_RETRO_PATTERNS 18 /* screen_retro.frag's dither_pattern01 */
 #define PORT_RETRO_COLOURS 256
+#define PORT_RETRO_PIXEL_MOST 9 /* Pixel Size: 1 the window's own pixels, 2 the PS2's, 3 to 9 two to eight of them */
 
 /* The dither patterns' names for the player menu, by number */
 static inline const char *port_retro_pattern_label(int pattern) {

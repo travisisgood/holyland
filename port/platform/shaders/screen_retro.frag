@@ -1,9 +1,9 @@
 #version 450
-// The retro look (port/include/port/retro.h): the picture in blocks of the game's pixels, each block snapped to a
-// palette's nearest colour in OKLab and dithered toward the next nearest, or with no palette to even levels a channel.
-// Drawn into an image a texel a block (present_vk_screen.cpp), which the window's shader then shows. The palette
-// matching and the dither (its patterns and its widening with the gap between the two colours) are Faultline's
-// (travisisgood/MVQ, gl_shaders.h's colour-band dither), written again here.
+// The retro look's second stage (port/include/port/retro.h): each of the first stage's pixels (screen_pixelate.frag:
+// `picture` here, at this pass's own size) snapped to a palette's nearest colour in OKLab, dithered (or with no
+// palette to even levels a channel). A decision a whole pixel: the dither's cells are Dither Size pixels a side, on
+// the screen, or in Surface-Stable mode on the surfaces (their keys, sized to the same on each of the texture's axes),
+// the sky and the held arm on the screen. Faultline's palette and patterns (travisisgood/MVQ), written again here.
 layout(set = 0, binding = 0) uniform sampler2D picture;
 layout(set = 0, binding = 1) uniform Palette {
     vec4 rgb[256]; // display values
@@ -13,14 +13,14 @@ layout(set = 0, binding = 1) uniform Palette {
 // b 0 where none: no texture, the sky, the held arm): the dither pinned to the surfaces where retro.keyed
 layout(set = 0, binding = 2) uniform sampler2D surface_key;
 layout(push_constant) uniform RetroConstants {
-    vec2 block;    // the picture's texels a block, across and down
+    vec2 block;    // (the first stage's) the picture's texels a pixel, across and down
     float count;   // the palette's colours; 0: none
     float dither;  // how much of each gap is dithered, 0..1
     float gap;     // OKLab gaps under this stay hard (the dither widens to full by twice it)
     float pattern; // dither_pattern01's
-    float cell;    // a dither cell's size in blocks
+    float cell;    // a dither cell's size in pixels
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
-    float keyed;   // 1: surface_key is the picture's
+    float keyed;   // 1: Surface-Stable, surface_key the picture's (2: the keys shown, KF4_RETRO_KEYS)
     float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
 } retro;
 
@@ -46,11 +46,13 @@ vec3 oklab(vec3 c) {
 
 // ---- the dither patterns: each a threshold 0..1 for an integer cell, stable on the screen ----
 
-// An ordered (Bayer) matrix of 2^bits cells a side: the bits of x^y and y interleaved, the lowest first
+// An ordered (Bayer) matrix of 2^bits cells a side: the bits of x^y and y interleaved, the lowest first and x^y's
+// above y's in each pair ([[0, 2], [3, 1]] at 2 x 2). (The other way round put every odd row's thresholds above every
+// even row's: a mid tone dithered into horizontal lines.)
 float bayer01(ivec2 c, int bits) {
     int rank = 0;
     for (int i = 0; i < bits; i++) {
-        rank = (rank << 2) | (((c.y >> i) & 1) << 1) | (((c.x ^ c.y) >> i) & 1);
+        rank = (rank << 2) | ((((c.x ^ c.y) >> i) & 1) << 1) | ((c.y >> i) & 1);
     }
     return (float(rank) + 0.5) / float(1 << (2 * bits));
 }
@@ -137,36 +139,19 @@ float dither_pattern01(ivec2 c, int pattern) {
     }
 }
 
-// The block's colour: its picture texels averaged in linear light (up to 4 x 4 of them, spread over it)
-vec3 block_colour(ivec2 b) {
-    ivec2 size = textureSize(picture, 0);
-    vec2 origin = vec2(b) * retro.block;
-    ivec2 taps = ivec2(clamp(ceil(retro.block), vec2(1.0), vec2(4.0)));
-    vec2 step = retro.block / vec2(taps);
-    vec3 sum = vec3(0.0);
-    for (int y = 0; y < taps.y; y++) {
-        for (int x = 0; x < taps.x; x++) {
-            ivec2 t = ivec2(floor(origin + (vec2(x, y) + 0.5) * step));
-            sum += to_linear(texelFetch(picture, clamp(t, ivec2(0), size - 1), 0).rgb);
-        }
-    }
-    return sum / float(taps.x * taps.y);
-}
-
-// The dither's threshold for block b: from the surface's cell at the block's centre where there is one (pinned to the
-// texture, about a block a side, so the pattern holds still on the surface as the view moves), else from the block on
-// the screen (the sky, the held arm, what has no texture)
+// The dither's threshold for pixel b (of this pass's): in Surface-Stable mode the surface's cell at the pixel's centre
+// where there is one (pcr_prim.h's key: cells pinned to the texture, about a picture pixel a side on each of its axes,
+// grouped here a power of two to a cell so a cell is one to two dither cells a side), else the screen's cell
 float threshold_at(ivec2 b) {
     int cell = max(int(retro.cell), 1);
     if (retro.keyed > 0.5) {
-        ivec2 size = textureSize(surface_key, 0);
-        ivec2 centre = clamp(ivec2((vec2(b) + 0.5) * retro.block), ivec2(0), size - 1);
-        vec4 k = texelFetch(surface_key, centre, 0);
+        vec2 key_size = vec2(textureSize(surface_key, 0)), size = vec2(textureSize(picture, 0));
+        ivec2 at_key = clamp(ivec2((vec2(b) + 0.5) * key_size / size), ivec2(0), ivec2(key_size) - 1);
+        vec4 k = texelFetch(surface_key, at_key, 0);
         if (k.b > 0.5) {
-            // (the key's cells about a picture pixel a side: as many to a cell as a block has pixels, a power of two)
-            int shift = int(clamp(floor(log2(max(max(retro.block.x, retro.block.y), 1.0)) + 0.01), 0.0, 4.0));
-            ivec2 at = ivec2(round(k.rg * 255.0));
-            return dither_pattern01((at >> shift) / cell, int(retro.pattern));
+            float picture_pixels = max(key_size.x / size.x, key_size.y / size.y) * float(cell);
+            int shift = int(clamp(floor(log2(max(picture_pixels, 1.0)) + 0.01), 0.0, 4.0));
+            return dither_pattern01(ivec2(round(k.rg * 255.0)) >> shift, int(retro.pattern));
         }
     }
     return dither_pattern01(b / cell, int(retro.pattern));
@@ -190,11 +175,12 @@ int nearest(vec3 lab, int count) {
 void main() {
     ivec2 b = ivec2(gl_FragCoord.xy);
     if (retro.keyed > 1.5) { // (developers', KF4_RETRO_KEYS=1: the surface keys shown as they are)
-        ivec2 size = textureSize(surface_key, 0);
-        out_color = vec4(texelFetch(surface_key, clamp(ivec2((vec2(b) + 0.5) * retro.block), ivec2(0), size - 1), 0).rgb, 1.0);
+        vec2 key_size = vec2(textureSize(surface_key, 0)), size = vec2(textureSize(picture, 0));
+        out_color = vec4(texelFetch(surface_key, clamp(ivec2((vec2(b) + 0.5) * key_size / size), ivec2(0),
+                                                       ivec2(key_size) - 1), 0).rgb, 1.0);
         return;
     }
-    vec3 linear = block_colour(b);
+    vec3 linear = to_linear(texelFetch(picture, b, 0).rgb);
     float threshold = threshold_at(b);
     int count = int(retro.count);
     if (count > 0) {
