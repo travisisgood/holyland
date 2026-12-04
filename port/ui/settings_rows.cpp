@@ -1155,6 +1155,13 @@ void set_fall_damage(int percent) {
     port_settings.fall_damage = port_options.fall_damage = percent;
     changed();
 }
+int get_high_contrast_menus() {
+    return port_settings.high_contrast_menus != 0;
+}
+void set_high_contrast_menus(int on) {
+    port_settings.high_contrast_menus = on;
+    changed();
+}
 int get_heal_at_save() {
     return port_settings.heal_at_save != 0;
 }
@@ -1868,6 +1875,9 @@ const SettingRow gameplay_rows[] = {
 
 const SettingRow interface_rows[] = {
     {"Menus", "", RowKind::heading},
+    {"High Contrast Menus",
+     "The main menu's words as plain text, the one chosen in a box, in place of the glowing streaks behind them.",
+     RowKind::toggle, on_off, {}, get_high_contrast_menus, set_high_contrast_menus},
     {"Item Categories", "The menu's Item screen lists categories first (Consumables, Maps, and so on), then the "
      "chosen category's items.", RowKind::toggle, on_off, {}, get_item_categories, set_item_categories},
     {"Mark Equipped Items", "Shops and the blacksmith show (E) after the items you have equipped.", RowKind::toggle,

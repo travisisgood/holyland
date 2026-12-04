@@ -23,7 +23,7 @@
                     "menu_mouse": ["cross", "circle", "cross"],
                     "bindings": {"square": ["key:Space", "mouse:left", "pad:x"]}},
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
-                    "move_speed": 100, "run_cost": 100, "fall_damage": 100, "heal_at_save": true, "stamina_recovery": 100,
+                    "move_speed": 100, "run_cost": 100, "fall_damage": 100, "heal_at_save": true, "high_contrast_menus": false, "stamina_recovery": 100,
                     "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
                     "attack_tracking": 100, "sidestep_room": 100, "gameplay_changes": true},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
@@ -117,6 +117,7 @@ PortSettings port_settings = {
     .move_speed = 100,
     .fall_damage = 100,
     .heal_at_save = 1,
+    .high_contrast_menus = 0,
     .run_cost = 100,
     .stamina_recovery = 100,
     .equipped_mark = 0,
@@ -237,6 +238,9 @@ int port_fall_damage(void) {
 }
 int port_heal_at_save(void) {
     return port_gameplay_changes() && port_settings.heal_at_save;
+}
+int port_high_contrast_menus(void) {
+    return port_settings.high_contrast_menus != 0;
 }
 int port_run_cost(void) {
     return percent_within(port_options.run_cost, 0, 100);
@@ -788,6 +792,8 @@ void port_settings_load(void) {
     s->move_speed = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "move_speed", s->move_speed, 50, 300);
     s->fall_damage = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "fall_damage", s->fall_damage, 0, 100);
     s->heal_at_save = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "heal_at_save", s->heal_at_save);
+    s->high_contrast_menus = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "high_contrast_menus",
+                                       s->high_contrast_menus);
     s->run_cost = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "run_cost", s->run_cost, 0, 100);
     s->stamina_recovery = (int)read_number(cJSON_GetObjectItemCaseSensitive(document, "mods"), "stamina_recovery",
         s->stamina_recovery, 50, 400);
@@ -1132,6 +1138,7 @@ void port_settings_save(void) {
     put(section("mods"), "move_speed", cJSON_CreateNumber(s->move_speed));
     put(section("mods"), "fall_damage", cJSON_CreateNumber(s->fall_damage));
     put(section("mods"), "heal_at_save", cJSON_CreateBool(s->heal_at_save));
+    put(section("mods"), "high_contrast_menus", cJSON_CreateBool(s->high_contrast_menus));
     put(section("mods"), "run_cost", cJSON_CreateNumber(s->run_cost));
     put(section("mods"), "stamina_recovery", cJSON_CreateNumber(s->stamina_recovery));
     put(section("mods"), "auto_loot_gold", cJSON_CreateBool(s->auto_loot_gold));

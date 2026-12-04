@@ -103,6 +103,8 @@ typedef struct {
                               on by default) */
     int fall_damage;       /* the damage a fall does, in percent of the PS2's (port_fall_damage; 100 by default) */
     int heal_at_save;      /* a save point used fills HP and MP, as a Dark Souls bonfire (port_heal_at_save; on) */
+    int high_contrast_menus; /* the main menu's lines as plain text, the chosen one boxed, not glows with the words
+                                painted in (port_high_contrast_menus; off) */
     int move_speed;        /* walking and running speed, and how fast it is gained and lost, in percent of the PS2's
                               (port_move_speed; 100 by default) */
     int run_cost;          /* the power gauge running drains, in percent of the PS2's (port_run_cost; 100) */

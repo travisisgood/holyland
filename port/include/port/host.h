@@ -207,6 +207,7 @@ int port_move_speed(void);
 int port_run_cost(void);
 int port_fall_damage(void); /* percent of the PS2's fall damage, 0 to 100 (Player_TakeFallDamage) */
 int port_heal_at_save(void); /* Gameplay Changes: a save point used fills HP and MP (MapObject_UpdateSavePoint) */
+int port_high_contrast_menus(void); /* the main menu's lines plain text, the chosen one boxed (Menu_UpdateMain) */
 /* The game is in play: in a map, no menu, shop, save screen or map viewer up, not paused, its frames running
    (game/stats.c). The retro look is drawn only then: the menus keep their colours. */
 int port_game_in_play(void);
