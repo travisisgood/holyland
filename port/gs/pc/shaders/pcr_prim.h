@@ -77,6 +77,9 @@ layout(location = 1) out vec4 o_key;
 vec4 pcr_key = vec4(0.0);
 // (the native draws': pcr_nd000.vert's) the place on the model, times Q, and Q (w 0: none, the 2D and the effects)
 layout(location = 15) noperspective in vec4 v_oposq;
+// (the retro look's surface pixels) the triangle's own weights at this pixel, two of the three (pcr_nd000.vert's
+// corner_bary); x under 0: not known (pcr_prim.vert's)
+layout(location = 16) noperspective in vec2 v_bary;
 #endif
 
 layout(set = 1, binding = 0) uniform usampler2D u_texels;  // RGBA8 raw (R8G8B8A8_UINT) or indices (R8_UINT)
@@ -774,6 +777,7 @@ void main() {
         vec4 color_dx = dFdx(v_color_in), color_dy = dFdy(v_color_in);
         vec3 stq_dx = dFdx(v_stq_in), stq_dy = dFdy(v_stq_in);
         float fog_dx = dFdx(v_fog_in), fog_dy = dFdy(v_fog_in), cq_dx = dFdx(v_color_q_in), cq_dy = dFdy(v_color_q_in);
+        vec2 bary_dx = dFdx(v_bary), bary_dy = dFdy(v_bary);
         // (else, the GIF's 3D: the texture's texels, each of its axes its own level)
         vec2 uv = texture_uv();
         vec2 kdx = dFdx(uv), kdy = dFdy(uv);
@@ -842,10 +846,28 @@ void main() {
             vec2 to_centre = (cell + 0.5) * size - flat_at;
             vec2 d = to_pixels * to_centre;
             d = clamp(d, vec2(-1024.0), vec2(1024.0)); // (a cell near the eye spans many pixels)
-            v_color = v_color_in + color_dx * d.x + color_dy * d.y;
+            // (the colour, its Q and the fog at the cell's centre where it is on the triangle, else at the nearest place
+            // on it to there, by its weights: on a sliver of a triangle, its lights' change across it steep, carried
+            // out to a centre a pixel or two past it they ran far past its corners', black or bright, a dotted line
+            // along it (2026-12-04, Travis's seam on a pillar). The texture's coordinates are carried to the centre
+            // itself: a triangle beside it maps the texture on, and kept on each triangle its cells split along the
+            // edges. A colour runs on across an edge the corners share.)
+            vec2 dc = d;
+            if (v_bary.x >= -0.5) {
+                vec3 b = vec3(v_bary, 1.0 - v_bary.x - v_bary.y);
+                vec3 bdx = vec3(bary_dx, -bary_dx.x - bary_dx.y), bdy = vec3(bary_dy, -bary_dy.x - bary_dy.y);
+                vec3 there = b + bdx * d.x + bdy * d.y;
+                mat2 by_pixel = mat2(bary_dx, bary_dy);
+                if (min(there.x, min(there.y, there.z)) < 0.0 && abs(determinant(by_pixel)) > 1.0e-20) {
+                    vec3 kept = max(there, vec3(0.0));
+                    kept /= max(kept.x + kept.y + kept.z, 1.0e-6);
+                    dc = inverse(by_pixel) * (kept.xy - b.xy);
+                }
+            }
+            v_color = v_color_in + color_dx * dc.x + color_dy * dc.y;
             v_stq = v_stq_in + stq_dx * d.x + stq_dy * d.y;
-            v_fog = v_fog_in + fog_dx * d.x + fog_dy * d.y;
-            v_color_q = v_color_q_in + cq_dx * d.x + cq_dy * d.y;
+            v_fog = v_fog_in + fog_dx * dc.x + fog_dy * dc.y;
+            v_color_q = v_color_q_in + cq_dx * dc.x + cq_dy * dc.y;
             v_color = max(v_color, vec4(0.0));
 #ifdef SCN_FUSE_280
             pcr_stq = v_stq;

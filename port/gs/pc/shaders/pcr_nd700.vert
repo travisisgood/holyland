@@ -21,6 +21,13 @@ layout(location = 2) noperspective out float v_fog;
 layout(location = 12) noperspective out float v_color_q;
 // (the retro look's surface keys, pcr_prim.h) none here: the key's from the texture, or the screen's
 layout(location = 15) noperspective out vec4 v_oposq;
+// (the retro look's surface pixels, pcr_prim.h) the corner's own weight of the triangle: 1, 0 / 0, 1 / 0, 0 by
+// which corner it is (the third weight is what is left), across it on the screen
+layout(location = 16) noperspective out vec2 v_bary;
+vec2 corner_bary() {
+    uint which = uint(gl_VertexIndex) % 3u;
+    return which == 0u ? vec2(1.0, 0.0) : which == 1u ? vec2(0.0, 1.0) : vec2(0.0);
+}
 layout(location = 3) flat out uvec2 v_rect; // (the 2D mode's: none for a native draw)
 out float gl_ClipDistance[1]; // the mirror image's cut at the water (mirror_cut)
 
@@ -48,6 +55,7 @@ float mirror_cut(vec4 v) {
 }
 
 void main() {
+    v_bary = corner_bary();
     v_color_q = 0.0;
     v_oposq = vec4(0.0);
     pcr_plane_none();

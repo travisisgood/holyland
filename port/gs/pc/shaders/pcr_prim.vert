@@ -39,6 +39,7 @@ layout(location = 2) noperspective out float v_fog;
 layout(location = 12) noperspective out float v_color_q;
 // (the retro look's surface keys, pcr_prim.h) none here: the key's from the texture, or the screen's
 layout(location = 15) noperspective out vec4 v_oposq;
+layout(location = 16) noperspective out vec2 v_bary; // (pcr_nd000.vert's: none here, -1)
 layout(location = 3) flat out uvec2 v_rect;
 
 // the picture's (the picture's header; zeros outside a picture between)
@@ -166,6 +167,7 @@ GsCorner other_corner(uint j, bool moved, bool fst) {
 }
 
 void main() {
+    v_bary = vec2(-1.0);
     v_color_q = 0.0;
     v_oposq = vec4(0.0);
     pcr_plane_none();

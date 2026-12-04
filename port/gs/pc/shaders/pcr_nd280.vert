@@ -23,6 +23,13 @@ layout(location = 12) noperspective out float v_color_q;
 // (the retro look's surface keys, pcr_prim.h) the vertex's place in its own model's (0x280: its bone's) space, times Q,
 // and Q: divided again at each pixel, the place on the model there; w 0: none (the 2D, the effects)
 layout(location = 15) noperspective out vec4 v_oposq;
+// (the retro look's surface pixels, pcr_prim.h) the corner's own weight of the triangle: 1, 0 / 0, 1 / 0, 0 by
+// which corner it is (the third weight is what is left), across it on the screen
+layout(location = 16) noperspective out vec2 v_bary;
+vec2 corner_bary() {
+    uint which = uint(gl_VertexIndex) % 3u;
+    return which == 0u ? vec2(1.0, 0.0) : which == 1u ? vec2(0.0, 1.0) : vec2(0.0);
+}
 
 // (the retro look's surface pixels, pcr_prim.h) the triangle's own face: which of its model's axes it faces most, 0 x,
 // 1 y, 2 z, from its three corners' places, the same for every pixel of it (the pixels' own derivatives, near halfway
@@ -109,6 +116,7 @@ GsCorner scn_corner(Placed p, bool moving, bool far, ivec2 origin) {
 #endif
 
 void main() {
+    v_bary = corner_bary();
     v_color_q = 0.0;
     v_oposq = vec4(0.0);
     pcr_plane_none();
@@ -212,6 +220,7 @@ void main() {
 }
 #else
 void main() {
+    v_bary = corner_bary();
     v_color_q = 0.0;
     v_oposq = vec4(0.0);
     pcr_plane_none();

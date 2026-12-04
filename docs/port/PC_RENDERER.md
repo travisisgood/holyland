@@ -232,7 +232,11 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   Pixel Size on the screen along each (Faultline's per-axis texels: square on the model, a slanted surface showed
   long strips beside squares) (`SCN_CELL_SHIFT`, from
   `pcr_set_surface_cells`), and shades each pixel as the cell's centre is: its S, T, Q, colour and fog carried across
-  the plane to it by their screen derivatives (they run straight on the screen, as the GS's do). Each cell one colour,
+  the plane to it by their screen derivatives (they run straight on the screen, as the GS's do). Its colour and fog are
+  taken where the centre is on the triangle, else at the nearest place on it (its weights, `v_bary`): on a sliver,
+  carried a pixel or two past it, its lights ran far past its corners', a dotted line of black and bright (2026-12-04,
+  a pillar in map 000). Its texture's coordinates go to the centre itself: kept on each triangle, cells split along
+  edges where a neighbour maps the texture on. Each cell one colour,
   its depth the pixel's own; the key is the cell. The retro stages then run at the picture's pixels: a cell's pixels
   pass as drawn and take its threshold, the sky and the held arm (no key) are averaged into blocks of Pixel Size
   (`screen_block`). A turn of 9 pixels moved the cells with the wall, the same cells (KF4_RETRO_KEYS=2 shows the
