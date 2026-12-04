@@ -109,6 +109,11 @@ typedef struct {
 static int backend; /* a renderer is up */
 static int have_gs; /* paraLLEl-GS is (--renderer gs) */
 static int have_pc; /* the PC renderer is (the default) */
+
+/* The font the renderer is given: the setting's, with High Contrast Menus or-ed in (GSN_FONT_PLAIN_WORDS) */
+static int font_asked(int font) {
+    return font | (port_high_contrast_menus() ? GSN_FONT_PLAIN_WORDS : 0);
+}
 static VsyncRequest queue[VSYNC_QUEUE];
 static volatile uint64_t queue_head; /* written by the game thread */
 static volatile uint64_t queue_tail; /* written by the controller's thread */
@@ -243,7 +248,7 @@ static int open_pc_renderer(void) {
     gsr_set_lod(port_options.native_lod);
     port_options.native_aniso = gsr_set_aniso(port_options.native_aniso);
     gsr_set_2d(port_options.native_2d);
-    gsr_set_font(port_options.font);
+    gsr_set_font(font_asked(port_options.font));
     send_glyphs(port_options.glyphs);
     gsr_set_layer_z(port_options.native_layer_z);
     gsr_set_native_draw(GSN_NATIVE_DRAW_NATIVE);
@@ -1007,7 +1012,7 @@ void port_gs_set_font(int font) {
     port_options.font = font;
 #ifdef KF4_HAVE_PARALLEL_GS
     if (have_pc) {
-        gsr_set_font(font);
+        gsr_set_font(font_asked(font));
     }
 #endif
 }

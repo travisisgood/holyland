@@ -28,12 +28,14 @@ constexpr uint32_t text_picture_scale = 4;
 bool may_be_text_picture(const DecodedTexture &texture);
 
 // A word picture's colours made text_picture_scale times as fine, rows top down: colours is the picture's own (width x
-// height, the sampler's RGBA8). Empty when the texture is not one of the game's word pictures.
-std::vector<uint32_t> sharper_text_picture(const DecodedTexture &texture, std::span<const uint32_t> colours);
+// height, the sampler's RGBA8). Empty when the texture is not one of the game's word pictures. plain: a glow's
+// picture as its words alone on nothing (clear, black): High Contrast Menus.
+std::vector<uint32_t> sharper_text_picture(const DecodedTexture &texture, std::span<const uint32_t> colours,
+                                           bool plain = false);
 
 // sharper_text_picture without the check against the disc's pictures (the tests'): colours drawn as the table's
 // picture number `picture` (text_pictures_data.h's pictures[]), whatever they hold; empty when its size is not theirs
 std::vector<uint32_t> redrawn_text_picture(size_t picture, std::span<const uint32_t> colours, uint32_t width,
-                                           uint32_t height);
+                                           uint32_t height, bool plain = false);
 
 } // namespace pcr

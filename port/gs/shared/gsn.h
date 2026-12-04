@@ -43,6 +43,8 @@
    (port/gs/shared/font_sheet.h; the scene renderer's) */
 #define GSN_FONT_PS2 0
 #define GSN_FONT_SHARP 1
+/* (or-ed in: High Contrast Menus, the word pictures' glows taken away; port/gs/shared/text_pictures.h) */
+#define GSN_FONT_PLAIN_WORDS 0x100
 /* The controller's buttons the menus show (pcr_set_glyphs): the disc's, or drawn again sharper as the PlayStation's,
    the Xbox controller's letters, or the keys they are bound to (port/gs/shared/button_pictures.h; the scene
    renderer's) */

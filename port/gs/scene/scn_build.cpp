@@ -263,7 +263,8 @@ public:
         mode_2d_ = mode;
     }
     void set_font(int font) override {
-        finer_asked_.sharp_font = font == GSN_FONT_SHARP;
+        finer_asked_.sharp_font = (font & 0xFF) == GSN_FONT_SHARP;
+        finer_asked_.plain_words = (font & GSN_FONT_PLAIN_WORDS) != 0;
     }
     void set_glyphs(const GsnGlyphs &glyphs) override {
         ButtonLooks looks;

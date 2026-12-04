@@ -1160,6 +1160,7 @@ int get_high_contrast_menus() {
 }
 void set_high_contrast_menus(int on) {
     port_settings.high_contrast_menus = on;
+    port_gs_set_font(port_options.font); // (the word pictures drawn again, with their glows or without)
     changed();
 }
 int get_heal_at_save() {

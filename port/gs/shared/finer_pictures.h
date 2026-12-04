@@ -25,6 +25,7 @@ struct FinerPicture {
 struct FinerAsked {
     bool sharp_font = false; // (the font sheets and word pictures: GSN_FONT_SHARP)
     ButtonLooks buttons;     // (the controller's buttons: GSN_GLYPHS_*)
+    bool plain_words = false; // (High Contrast Menus: the word pictures' glows taken away, the words alone)
 
     bool operator==(const FinerAsked &) const = default;
     // A hash of all of it, for a texture's key (0 when nothing is asked)

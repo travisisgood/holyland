@@ -356,7 +356,7 @@ void draw_new_word(const Canvas &fine, const data::Word &w, const OldWord &old) 
     draw_word(fine, image, std::round(left), double(w.baseline) * k, sx, s, old.colour);
 }
 
-std::vector<uint32_t> redrawn(const data::Picture &p, std::span<const uint32_t> colours) {
+std::vector<uint32_t> redrawn(const data::Picture &p, std::span<const uint32_t> colours, bool plain) {
     std::vector<uint32_t> base(colours.begin(), colours.end());
     Canvas coarse = {base, p.width, p.height};
     std::vector<std::optional<OldWord>> old(p.word_count);
@@ -371,6 +371,9 @@ std::vector<uint32_t> redrawn(const data::Picture &p, std::span<const uint32_t> 
             paint_plain(coarse, b);
         }
         old[n] = found;
+    }
+    if (plain && p.background == data::Background::Glow) {
+        std::fill(base.begin(), base.end(), 0u); // (High Contrast Menus: no glow, the words alone)
     }
     std::vector<uint32_t> fine_colours = enlarged_as_read(base, p.width, p.height, k);
     Canvas fine = {fine_colours, p.width * k, p.height * k};
@@ -404,21 +407,21 @@ bool may_be_text_picture(const DecodedTexture &texture) {
     });
 }
 
-std::vector<uint32_t> sharper_text_picture(const DecodedTexture &texture, std::span<const uint32_t> colours) {
+std::vector<uint32_t> sharper_text_picture(const DecodedTexture &texture, std::span<const uint32_t> colours, bool plain) {
     if (!may_be_text_picture(texture) || colours.size() != size_t(texture.width_px) * texture.height_px) {
         return {};
     }
     uint64_t h = indices_hash(texture);
     for (const data::Picture &p : data::pictures) {
         if (p.width == texture.width_px && p.height == texture.height_px && p.hash == h) {
-            return redrawn(p, colours);
+            return redrawn(p, colours, plain);
         }
     }
     return {};
 }
 
 std::vector<uint32_t> redrawn_text_picture(size_t picture, std::span<const uint32_t> colours, uint32_t width,
-                                           uint32_t height) {
+                                           uint32_t height, bool plain) {
     if (picture >= std::size(data::pictures)) {
         return {};
     }
@@ -426,7 +429,7 @@ std::vector<uint32_t> redrawn_text_picture(size_t picture, std::span<const uint3
     if (p.width != width || p.height != height || colours.size() != size_t(width) * height) {
         return {};
     }
-    return redrawn(p, colours);
+    return redrawn(p, colours, plain);
 }
 
 } // namespace pcr
