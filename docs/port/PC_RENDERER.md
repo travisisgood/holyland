@@ -264,7 +264,7 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
 - Built-in palettes (`tools/make_palettes.py` into `port/platform/retro_palettes.h`, listed before the folder's):
   Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Core Descent 96, 128
   and 256 (Travis's from Faultline, `tools/palettes/coredescent_*.txt`), and 23 old games' palettes, four general
-  ones of 64 and five standard ones (VGA, Web-Safe, Atari 2600, Commodore Plus/4, Greyscale) from his Faultline set (`tools/palettes/game_*.txt`, `--faultline DIR` reads them again). Balanced (an
+  ones of 64 and five standard ones (VGA, Web-Safe, Atari 2600, Commodore Plus/4, Greyscale) and Splendor 128 from his Faultline set (`tools/palettes/game_*.txt`, `--faultline DIR` reads them again). Balanced (an
   even spread of the sRGB gamut) and the one-hue moods made in OKLCh (Torchlight, Moonlight, Ember, Amber, Bone,
   Verdant) were taken out: they suited the game poorly.
 - Surface-stable dither (`retro_surface`, on): the scene renderer draws a surface key beside each RGBA8 target while

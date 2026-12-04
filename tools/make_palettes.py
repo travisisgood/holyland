@@ -174,7 +174,7 @@ OLD_GAMES = [
     ("aap64", "AAP"), ("dark64", "Dark"), ("earth64", "Earth"), ("muted64", "Muted"),
     # the standard ones, familiar to anyone who would sooner pick one than make their own
     ("vga256", "VGA"), ("websafe216", "Web-Safe"), ("atari2600", "Atari 2600"), ("plus4", "Commodore Plus/4"),
-    ("grey64", "Greyscale"),
+    ("grey64", "Greyscale"), ("splendor128", "Splendor"),
 ]
 
 
