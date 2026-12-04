@@ -38,7 +38,10 @@ the scene renderer's switches (`KF4_GPU_DETAIL=1`, one run each):
 | Depth Low (the GPU's depth) | 1.07 | 0.07 | 1.59 |
 
 The cost was the sphere passes' decal depth settled under them (settle_run), not their pixels. Fusing (slice 3d,
-scene-slice3-results.md) is now on by default (`KF4_SCN_FUSE_280=0`: two passes); its shine's blend is the GS's
+scene-slice3-results.md) was turned on by default (e012a22d) and **off again the same day**: at 4x it drew whole
+pictures wrong now and then (`flash_find.py --frames` over 960 pictures at 240 facing the villager: 2 game frames black
+or slashed by a creature's triangles thrown across the screen, none with two passes; Travis saw streaks and a
+villager's head in shards). `KF4_SCN_FUSE_280=1` to look into it. Its shine's blend is the GS's
 integer one, a level from the two passes' at most, and Retro Look's surface cells now carry the sphere's coordinates
 to the cell's centre as well (`pcr_sphere_at`). At the villager, Retro Look on: 3.38 ms a picture two passes, 2.38
 fused; 16 creature views' pictures by eye the same (at most 67 a channel, a handful of pixels).
