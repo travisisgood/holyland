@@ -186,6 +186,9 @@ void pcr_take_record() {
 // (the scene renderer's records, PCR_DRAWS_APART: factors is not the PC renderer's dual-source factors there but bits of
 // its own) the alpha out 1.0 (pcr_prim.h; scn_draw.cpp's merge)
 #define SCN_ALPHA_ONE 0x1u
+// (the scene's draws, pc.factors) the sky's or the held arm's: its surface key none, the retro look's screen dither
+// there (pcr_prim.h's o_key)
+#define SCN_SCREEN_KEY 0x2u
 
 #define PCR_NO_WALK_CLUT 0xFFFFFFFFu
 

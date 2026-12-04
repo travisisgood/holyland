@@ -19,6 +19,8 @@
 #include "gfx/gs.h"
 #include "port/render.h"
 
+int FrameInterp_SkyNow(void); /* game/frame_interp.c */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -226,6 +228,9 @@ static int posed_model(ModelInstance *model, int form, int kind, const void *own
     d.program = 0x000;
     d.camera = camera;
     d.flags = flags;
+    if (kind == RD_KIND_MAP_RECORD && FrameInterp_SkyNow()) {
+        d.flags |= RD_DRAW_SKY;
+    }
     if (wave) {
         d.flags |= RD_DRAW_WAVE_UVS;
         memcpy(d.parent, wave, sizeof(d.parent));

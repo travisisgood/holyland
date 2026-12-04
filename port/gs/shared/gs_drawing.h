@@ -86,6 +86,12 @@ public:
     virtual void native_batch(const GsRegisterFile &file, uint32_t prim, const NativeBatch &batch) = 0;
     // The port's marks for the pictures between (frame_interp.c's meaning: pcr_canvas.h's frame_mark)
     virtual void frame_mark(uint64_t value) = 0;
+    // The draw core's draw whose batches and primitives come now (its RdDraw's kind and flags, render.h), or none
+    // (kind 0) once it is drawn: the retro look's surface keys leave the sky and the held arm to the screen's dither
+    virtual void native_context(uint32_t kind, uint32_t flags) {
+        (void)kind;
+        (void)flags;
+    }
 };
 
 class Drawing : public NativeSink {

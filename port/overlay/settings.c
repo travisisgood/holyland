@@ -7,7 +7,7 @@
                     "whole_frame": true, "seamless_scroll": true, "flicker_filter": false, "interlaced_menus": false,
                     "screen_shader": "off", "crt_mask": 1, "crt_curvature": false, "crt_scanlines": 72,
                     "crt_brightness": 100, "retro": false, "retro_palette": "Holyland 32", "retro_pixel": 2,
-                    "retro_dither": 50, "retro_pattern": 0, "retro_cell": 1, "retro_levels": 0, "retro_gap": 35,
+                    "retro_dither": 50, "retro_pattern": 0, "retro_cell": 1, "retro_levels": 0, "retro_hard_steps": 0,
                     "retro_surface": true,
                     "widescreen": "off", "widescreen_hud": "corner", "fov": 64, "frame_rate": 30, "tearing": false,
                     "adaptive_sync": false,
@@ -101,7 +101,7 @@ PortSettings port_settings = {
     .retro_pattern = 0,
     .retro_cell = 1,
     .retro_levels = 0,
-    .retro_gap = 35,
+    .retro_gap = 0,
     .retro_surface = 1,
     .deinterlace = 1,
     .progressive = 1,
@@ -609,7 +609,9 @@ void port_settings_load(void) {
     if (s->retro_levels == 1) {
         s->retro_levels = 2;
     }
-    s->retro_gap = (int)read_number(display, "retro_gap", s->retro_gap, 0, 200);
+    /* (was "retro_gap", 35 by default from Faultline's palettes: on the built-in palettes, whose neighbours are 0.01 to
+       0.04 apart, it left most steps undithered. A new key, so the old value is not kept) */
+    s->retro_gap = (int)read_number(display, "retro_hard_steps", s->retro_gap, 0, 200);
     s->retro_surface = read_bool(display, "retro_surface", s->retro_surface);
     {
         /* a shape's name (port/include/port/widescreen.h), or from before the shapes true (16:9) or false */
@@ -1072,7 +1074,7 @@ void port_settings_save(void) {
     put(display, "retro_pattern", cJSON_CreateNumber(s->retro_pattern));
     put(display, "retro_cell", cJSON_CreateNumber(s->retro_cell));
     put(display, "retro_levels", cJSON_CreateNumber(s->retro_levels));
-    put(display, "retro_gap", cJSON_CreateNumber(s->retro_gap));
+    put(display, "retro_hard_steps", cJSON_CreateNumber(s->retro_gap));
     put(display, "retro_surface", cJSON_CreateBool(s->retro_surface));
     put(display, "widescreen", cJSON_CreateString(port_shape_choice(s->widescreen) != NULL
                                                       ? port_shape_choice(s->widescreen)->name

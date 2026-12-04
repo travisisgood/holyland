@@ -146,6 +146,9 @@ typedef struct {
    drawn, before or after it), where its place, fog, colour and ST are its own. The modern sky (--sky modern,
    game/native_draw/nd_sky.c; P3-2) */
 #define RD_DRAW_FAR_Z 0x4u
+/* (program 0x000) a map record of the sky's, that follows the player (record flags bit 31: map.c's
+   FrameInterp_MarkSky): the retro look dithers it on the screen, not on its texels */
+#define RD_DRAW_SKY 0x8u
 
 /* ---- Screen passes (P7: docs/port/NATIVE_DRAW.md 1.3) ------------------------------------------
    A full-screen pass of GameLoop_DrawFrame's (the brightness, a tint, a fill or fade, the flicker filter,

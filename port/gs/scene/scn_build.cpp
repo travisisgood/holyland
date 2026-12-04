@@ -298,6 +298,16 @@ public:
         add_primitive(p);
     }
 
+    // (the retro look's surface keys) the draw core's draw now: the sky's and the held arm's draws get the screen's
+    // dither (Draw::screen_key); what was batched before it drawn first
+    void native_context(uint32_t kind, uint32_t flags) override {
+        const bool screen = kind == RD_KIND_ARM || (flags & (RD_DRAW_SKY | RD_DRAW_FAR_Z)) != 0;
+        if (screen != screen_key_now_) {
+            flush_batch();
+            screen_key_now_ = screen;
+        }
+    }
+
     void native_batch(const GsRegisterFile &file, uint32_t prim, const NativeBatch &nb) override {
         if (sphere_census_ && nb.program == NativeProgram::vu1_280) {
             census_280(file, prim, nb);
@@ -3430,6 +3440,7 @@ private:
         int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     };
     KeyFrom key_from_;
+    bool screen_key_now_ = false; // (native_context's)
 
     // ---- Targets ----
     ImageHandle make_target_image(uint32_t width, uint32_t height, bool depth, uint32_t psm) {
@@ -5321,6 +5332,7 @@ private:
         Draw d;
         d.viewport = vp;
         d.scissor = scissor_px;
+        d.screen_key = screen_key_now_;
         if (b.native) {
             d.native = true;
             d.native_program = b.nb.program;

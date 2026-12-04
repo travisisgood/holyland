@@ -9,8 +9,8 @@ layout(set = 0, binding = 1) uniform Palette {
     vec4 rgb[256]; // display values
     vec4 lab[256]; // OKLab, from linear light
 } palette;
-// The surface keys (pcr_prim.h's o_key: a texel's x and y mod 256, log2 of the texels a picture pixel; b 0 where no
-// texture): the dither pinned to the surfaces' texels where retro.keyed
+// The surface keys (pcr_prim.h's o_key: a cell about a picture pixel a side, pinned to the texture, its x and y mod 256;
+// b 0 where none: no texture, the sky, the held arm): the dither pinned to the surfaces where retro.keyed
 layout(set = 0, binding = 2) uniform sampler2D surface_key;
 layout(push_constant) uniform RetroConstants {
     vec2 block;    // the picture's texels a block, across and down
@@ -152,20 +152,20 @@ vec3 block_colour(ivec2 b) {
     return sum / float(taps.x * taps.y);
 }
 
-// The dither's threshold for block b: from the surface's texel at the block's centre where there is one (its cell a
-// texel, or two to sixteen of them a side where they are smaller than a block, so the pattern holds still on the surface
-// as the view moves), else from the block on the screen
+// The dither's threshold for block b: from the surface's cell at the block's centre where there is one (pinned to the
+// texture, about a block a side, so the pattern holds still on the surface as the view moves), else from the block on
+// the screen (the sky, the held arm, what has no texture)
 float threshold_at(ivec2 b) {
     int cell = max(int(retro.cell), 1);
     if (retro.keyed > 0.5) {
         ivec2 size = textureSize(surface_key, 0);
         ivec2 centre = clamp(ivec2((vec2(b) + 0.5) * retro.block), ivec2(0), size - 1);
         vec4 k = texelFetch(surface_key, centre, 0);
-        if (k.b > 0.5 / 255.0) {
-            float texels = exp2(k.b * 16.0 - 8.0) * max(retro.block.x, retro.block.y); // (a block's, across)
-            int shift = int(clamp(ceil(log2(max(texels, 1.0)) - 0.01), 0.0, 4.0));
-            ivec2 texel = ivec2(round(k.rg * 255.0));
-            return dither_pattern01((texel >> shift) / cell, int(retro.pattern));
+        if (k.b > 0.5) {
+            // (the key's cells about a picture pixel a side: as many to a cell as a block has pixels, a power of two)
+            int shift = int(clamp(floor(log2(max(max(retro.block.x, retro.block.y), 1.0)) + 0.01), 0.0, 4.0));
+            ivec2 at = ivec2(round(k.rg * 255.0));
+            return dither_pattern01((at >> shift) / cell, int(retro.pattern));
         }
     }
     return dither_pattern01(b / cell, int(retro.pattern));

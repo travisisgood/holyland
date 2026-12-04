@@ -196,6 +196,14 @@ private:
         }
         draw_kind_ = d.kind;
         memcpy(draw_id_, d.id, sizeof(draw_id_));
+        // (the drawing told whose batches and primitives come, until this draw is done)
+        struct Context {
+            NativeSink &sink;
+            ~Context() {
+                sink.native_context(0, 0);
+            }
+        } context{canvas};
+        canvas.native_context(d.kind, d.flags);
         if (d.program == 0x280) {
             draw_280(d, cam, front, canvas);
             return;

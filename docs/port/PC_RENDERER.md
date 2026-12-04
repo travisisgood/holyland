@@ -207,7 +207,8 @@ Display > Retro Look (`display.retro`, `retro_palette`, `retro_pixel`, `retro_di
 `retro_levels`, `retro_gap`): the picture in blocks of the game's pixels, each block snapped to a palette's nearest
 colour in OKLab and dithered toward the next nearest, or with no palette to even levels a channel. The palette
 matching and the colour-band dither (its 18 patterns, its width, its gate on small gaps) are Faultline's
-(travisisgood/MVQ, `gl_shaders.h`), written again; its defaults too (dither 50%, gate 0.035).
+(travisisgood/MVQ, `gl_shaders.h`), written again; its dither 50% by default too, but no gate on small gaps (Faultline's 0.035 left most steps of
+  the built-in palettes, 0.01 to 0.04 apart, undithered: `retro_hard_steps`, Keep Small Steps Hard, 0 by default).
 
 - A pass before any screen shader (`present_vk_screen.cpp`'s `draw_retro`, `shaders/screen_retro.frag`): the
   picture into an RGBA8 image a texel a block (the PS2's 640 x 448 at Pixel Size 1, whatever the renderer's scale),
@@ -226,14 +227,18 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   Moonlight, Ember, Amber, Bone, Verdant).
 - Surface-stable dither (`retro_surface`, on): the scene renderer draws a surface key beside each RGBA8 target while
   it is on (`pcr_set_surface_keys`; `Drawer::key_for`, the plain and darkening passes' second attachment, made and
-  kept by the target's cookie). `pcr_prim.h` writes it (`o_key`): the texture's texel, level 0's, x and y mod 256,
-  and log2 of the texels a pixel; alpha 1 where the draw's alpha out is whole. `set_call_state` lets it be written
+  kept by the target's cookie). `pcr_prim.h` writes it (`o_key`): a cell pinned to the texture about a picture
+  pixel a side (a power of two of texels, or of a texel's halves, by the texels a pixel), x and y mod 256, b 1;
+  alpha 1 where the draw's alpha out is whole. The sky's map records (`RD_DRAW_SKY`, from map.c's
+  `FrameInterp_MarkSky`; the modern sky's `RD_DRAW_FAR_Z`) and the held arm (`RD_KIND_ARM`) write b 0, the screen's
+  dither there, as Faultline leaves its sky and gun on the screen: the draw core tells the drawing whose draw comes
+  (`NativeSink::native_context`), the scene's draws carry it (`Draw::screen_key`, the records' `SCN_SCREEN_KEY`). `set_call_state` lets it be written
   by unblended passes and those blended by the source's alpha (see-through pixels keep the key under them), never by
   others; the programs that write it are made with `output_mask` 3. Clears clear it, pictures between's stand-ins
   copy it, `scanout_key` copies it as the picture is, and the scanout ring hands it over (`GsnScanout::key_view`).
-  The retro pass takes the key at each block's centre: its dither cell is a texel, or 2 to 16 of them where texels
-  are smaller than a block, so the pattern holds on the walls as the view turns (a 22-pixel turn moved the
-  thresholds 19 pixels with the scene, 2026-12-03). No texture there: the screen's dither. Needs dynamic blend state
+  The retro pass takes the key at each block's centre and makes its cells a block a side (Dither Size of them), so
+  the pattern holds on the walls as the view turns (a 22-pixel turn moved the thresholds 19 pixels with the scene,
+  2026-12-03). The cells were a texel each at first: near, a texel is many pixels, and the dither became blotches. No texture there: the screen's dither. Needs dynamic blend state
   and independent blending (`KF4_SCN_KEYS=0`: never); `KF4_RETRO_KEYS=1` shows the keys as colours.
 
 ## Drivers without synchronization2 (2026-11-22)

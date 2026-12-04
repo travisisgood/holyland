@@ -33,6 +33,7 @@ constexpr uint32_t first_binding = 10; // (set 1's: pcr_prim.h's u_first, SCN_FI
 constexpr uint32_t jobs_binding = 11, placed_binding = 12; // (set 1's: scn_placed.h's, SCN_PLACED)
 constexpr uint32_t vertex_input_count = pcr::vertex_input_count;
 constexpr uint32_t scn_alpha_one = 0x1; // (pcr_common.h's SCN_ALPHA_ONE)
+constexpr uint32_t scn_screen_key = 0x2; // (pcr_common.h's SCN_SCREEN_KEY: Draw::screen_key)
 
 uint32_t native_slot(pcr::NativeProgram program) {
     return program == pcr::NativeProgram::vu1_000   ? 0
@@ -441,7 +442,7 @@ void Drawer::prepare(const Scene &scene) {
         }
         for (uint32_t i = 0; i < m.pass_count; i++) {
             r.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | m.passes[i].mode << pcr::F_PASS_SHIFT;
-            r.factors = alpha_one(m, i) ? scn_alpha_one : 0;
+            r.factors = (alpha_one(m, i) ? scn_alpha_one : 0) | (d.screen_key ? scn_screen_key : 0);
             records.push_back(r);
         }
     }
@@ -1449,6 +1450,7 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             continue;
         }
         push.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT;
+        push.factors = (push.factors & ~scn_screen_key) | (d.screen_key ? scn_screen_key : 0);
         c.push_constants(&push, 0, sizeof(push));
         if (d.native) {
             c.draw(command.vertexCount, 1, command.firstVertex, command.firstInstance);

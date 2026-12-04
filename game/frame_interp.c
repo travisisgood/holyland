@@ -28,6 +28,7 @@ extern f32 view_screen_matrix[0x10]; /* view to screen */
 
 static int marking; /* between FrameInterp_BeginFrame and FrameInterp_EndWorld */
 static int sky;     /* FrameInterp_MarkSky's last */
+static int sky_now; /* FrameInterp_MarkSky's last, whether the pictures between are on or not (FrameInterp_SkyNow) */
 
 static void add_field(int index, u32 bits) {
     Packet_AddGsRegister(PORT_GS_REG_FRAME_INTERP, (s64)(((u64)index << 32) | bits));
@@ -62,8 +63,14 @@ void FrameInterp_BeginFrame(void) {
 /* Around each map record Map_DrawRecords and Map_DrawLateRecords draw: whether it is the sky (flags bit
    31: a dome or backdrop that follows the player), marked when that changes. The GS front end moves all
    of the sky by one move in the pictures between, so its strips cannot come apart. */
+/* 1 while map.c draws the sky's map records (the native draw marks them RD_DRAW_SKY, for the retro look) */
+int FrameInterp_SkyNow(void) {
+    return sky_now;
+}
+
 void FrameInterp_MarkSky(int on) {
     on = on != 0;
+    sky_now = on;
     if (!marking || on == sky || !port_frame_interp()) {
         return;
     }

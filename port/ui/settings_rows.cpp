@@ -443,13 +443,8 @@ void set_retro_gap(int gap) {
     port_settings.retro_gap = gap;
     changed();
 }
-void describe_retro_gap(int gap, char *out, size_t size) {
-    if (gap == 0) {
-        std::snprintf(out, size, "None (dither every step)");
-    } else {
-        std::snprintf(out, size, "%d", gap);
-    }
-}
+// (thousandths of OKLab distance: the built-in palettes' neighbours are 10 to 40 apart)
+const Choice retro_hard_steps[] = {{"Off", 0}, {"Tiny", 10}, {"Small", 20}, {"Medium", 35}, {"Large", 60}};
 int get_retro_surface() {
     return port_settings.retro_surface != 0;
 }
@@ -550,10 +545,10 @@ const SettingRow display_rows[] = {
      RowKind::toggle, on_off, {}, get_retro_surface, set_retro_surface, nullptr, nullptr, retro_dithers},
     {"Dither Size", "How many of the big pixels each step of the pattern covers.", RowKind::number, {}, {1, 8, 1},
      get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
-    {"Dither Threshold",
-     "Steps between colours closer than this stay hard; the dither fades in up to twice it. Raise it to dither only "
-     "harsh steps (on a big palette, small steps look better hard).",
-     RowKind::number, {}, {0, 100, 5}, get_retro_gap, set_retro_gap, nullptr, describe_retro_gap, retro_gap_shown},
+    {"Keep Small Steps Hard",
+     "Off: every step between two colours is dithered.\nOtherwise steps between colours closer than this stay hard, "
+     "and only the bigger ones are dithered. On a palette of many colours, small steps can look cleaner hard.",
+     RowKind::choice, retro_hard_steps, {}, get_retro_gap, set_retro_gap, nullptr, nullptr, retro_gap_shown},
     {"Setup", "", RowKind::heading},
     {"Run Setup Again", "Opens the first-start setup. Cancel on its first page restores your previous settings.",
      RowKind::action, {}, {}, nullptr, nullptr, run_setup},

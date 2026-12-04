@@ -61,7 +61,8 @@ layout(location = 0, index = 1) out vec4 o_factor;
 #else
 // The retro look's surface key (port/include/port/retro.h; the scene renderer's second attachment, scn_draw.cpp's
 // keyed passes; discarded where a pass has none): the texture's texel at this pixel, level 0's, its x and y mod 256 in
-// r and g, and b the texels a pixel's log2 (+8, / 16; 0: no texture here, the screen's dither). a: 1 where the draw
+// r and g (a cell about a pixel a side: a power of two of texels, or of a texel's halves), and b 1 (0: no texture,
+// or the sky's or the held arm's, SCN_SCREEN_KEY: the screen's dither there). a: 1 where the draw
 // covers what is under it (its alpha out whole), else 0: a pass blended by the source's alpha keeps the key under it
 // there (scn_draw.cpp's set_call_state writes the key only for those and unblended passes). The presenter's retro
 // pass pins its dither to it.
@@ -742,11 +743,14 @@ void main() {
         // (the derivatives outside the branch: a run's pixels may be of records that differ in TME)
         vec2 uv = texture_uv();
         vec2 kdx = dFdx(uv), kdy = dFdy(uv);
-        float texels = max(max(length(kdx), length(kdy)), 1.0 / 256.0);
-        uvec2 at = uvec2(ivec2(floor(uv))) & 255u;
-        pcr_key = (pc.flags & PCR_F_TME) != 0u
-                      ? vec4(vec2(at) / 255.0, clamp((log2(texels) + 8.0) / 16.0, 1.0 / 255.0, 1.0), 0.0)
-                      : vec4(0.0);
+        // (the cell: a power of two of texels, or of a texel's halves, about one pixel a side, 1 to 2 of them: the
+        // texel's level that fits the pixel, so the cells keep their size on the screen near or far, pinned to the
+        // texture; the retro pass makes them a block's size)
+        float texels = max(max(length(kdx), length(kdy)), 1.0 / 1024.0);
+        float level = clamp(ceil(log2(texels)), -8.0, 8.0);
+        uvec2 at = uvec2(ivec2(floor(uv * exp2(-level)))) & 255u;
+        pcr_key = (pc.flags & PCR_F_TME) != 0u && (pc.factors & SCN_SCREEN_KEY) == 0u ? vec4(vec2(at) / 255.0, 1.0, 0.0)
+                                                                                       : vec4(0.0);
     }
 #endif
 #ifndef PCR_EARLY

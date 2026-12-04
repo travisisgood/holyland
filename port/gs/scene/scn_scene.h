@@ -99,6 +99,8 @@ struct Draw {
     uint32_t shadow = no_shadow;
     // (pictures between, later slices) the draw it is of: RdDraw's kind and identity
     uint32_t kind = 0, id[3] = {};
+    // (the retro look's surface keys) the sky's or the held arm's: its key no surface, the screen's dither there
+    bool screen_key = false;
 };
 
 // What a pass's draws are drawn as

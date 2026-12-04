@@ -51,7 +51,8 @@ typedef struct {
     int retro_pattern;      /* the dither pattern, 0 to PORT_RETRO_PATTERNS - 1 (0, Bayer 16x16) */
     int retro_cell;         /* a dither cell's size in blocks, 1 to 8 (1) */
     int retro_levels;       /* with no palette: levels a colour channel, 2 to 16, or 0 for all (0) */
-    int retro_gap;          /* gaps between colours under this stay hard: thousandths of OKLab distance (35) */
+    int retro_gap;          /* gaps between colours under this stay hard: thousandths of OKLab distance (0: every gap
+                               dithered; "retro_hard_steps") */
     int retro_surface;      /* the dither pinned to the surfaces' texels, not the screen (on; the scene renderer's) */
     int widescreen;        /* the opt-in wide picture: PORT_SHAPE_ (port_options.widescreen; "off", "16:9", ...) */
     int widescreen_hud;    /* with it, the HUD's area: PORT_HUD_ (port_options.widescreen_hud; "corner", "16:9", ...) */
