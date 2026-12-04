@@ -969,7 +969,7 @@ index 5fed52f43a02121c69e6429e409a764a4d7d3b37..e687429b4534d3bc41747b303286fcd8
  /* item_name_defs[ITEM_COUNT]: param/item_nam.prm, 0x40 bytes per item, starting with its name. worn_name_defs is
     the run of them from ITEM_WORN_FIRST on (the items Attack_WearWornItem reads). */
 diff --git a/src/game/player/player_collision.c b/src/game/player/player_collision.c
-index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e4388c0c501f 100644
+index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..d2d4547c889afe6e7956eac20ce513827e330061 100644
 --- a/src/game/player/player_collision.c
 +++ b/src/game/player/player_collision.c
 @@ -4,6 +4,8 @@
@@ -993,7 +993,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
  void Player_FlashDamage(void);
  
  extern PlayerState player_state;
-@@ -44,6 +46,371 @@ extern u32 frame_counter;
+@@ -44,6 +46,385 @@ extern u32 frame_counter;
  extern u8 spell_levels[6][5];
  extern FxTableEntry fx_table[];
  
@@ -1031,6 +1031,12 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +    return Collision_FindFloorBelow(base_y - 5.0f - probe.y, &probe);
 +}
 +
++/* PC: whether the game is stepping him up onto a higher floor (a stair), this frame or the last: his feet are
++   then above the floor under him by the step's height, like a jump's, but the step is his to climb */
++static s32 Player_SteppingUp(void) {
++    return ((s32)(player_state.status_bits >> 33) & 1) || ((s32)(player_previous.status_bits >> 33) & 1);
++}
++
 +static void Player_KeepJumpBehindWalls(Vector4 *at) {
 +    f32 hits[JUMP_WALL_HITS][5]; /* the wall's nearest point (x, y, z) and the way out (x, z) */
 +    s32 count = 0;
@@ -1051,7 +1057,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +    f32 length;
 +    f32 in;
 +
-+    if (!port_gameplay_changes() || player_state.death_timer != 0) {
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp()) {
 +        return;
 +    }
 +    launch_y = floor_under(at->x, at->y, at->z);
@@ -1142,7 +1148,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +    s32 strips_left;
 +    s32 points_left;
 +
-+    if (!port_gameplay_changes() || player_state.death_timer != 0) {
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || Player_SteppingUp()) {
 +        return;
 +    }
 +    way.x = player_state.position.x - player_previous.position.x;
@@ -1310,7 +1316,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +
 +/* PC: Gameplay Changes: whether anything of the records' collision lies under (x, z) below height y: a floor, a
 +   water surface or a hazard (y grows downward). Nothing means out of the world. */
-+int Player_AnythingBelow(f32 x, f32 y, f32 z) {
++static int anything_below_at(f32 x, f32 y, f32 z) {
 +    Vector4 point;
 +    MapSlot *slot;
 +    MapRecordBounds *record;
@@ -1335,7 +1341,8 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +        record = (MapRecordBounds *)slot->records;
 +        for (i = 0; i < slot->header->record_count; i++, record++) {
 +            if (record->collision_mesh_index == 0xFFFF || (record->record_flags & 0x40000000)
-+                || x < record->lowest[0] || record->highest[0] < x || z < record->lowest[2] || record->highest[2] < z) {
++                || x < record->lowest[0] - 100.0f || record->highest[0] + 100.0f < x
++                || z < record->lowest[2] - 100.0f || record->highest[2] + 100.0f < z) {
 +                continue;
 +            }
 +            Collision_TransformMeshPoints(MAP_RECORD_MODEL(record));
@@ -1362,10 +1369,17 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
 +    return FALSE;
 +}
 +
++/* (a single line can pass through the seam between two triangles of a floor and find nothing: four more, 4
++   around it, catch it, when `around`) */
++int Player_AnythingBelow(f32 x, f32 y, f32 z, s32 around) {
++    return anything_below_at(x, y, z) || (around && (anything_below_at(x + 4.0f, y, z) || anything_below_at(x - 4.0f, y, z) ||
++           anything_below_at(x, y, z + 4.0f) || anything_below_at(x, y, z - 4.0f)));
++}
++
  /* Tests the player against the collision meshes of the records around him: what he touches, the walls that
     push him back, the water surface he is in and the floor he stands on. Returns TRUE when a floor was found. */
  int Player_CollideWithMap(void) {
-@@ -77,7 +444,7 @@ int Player_CollideWithMap(void) {
+@@ -77,7 +458,7 @@ int Player_CollideWithMap(void) {
      if (step_bit) {
          if (player_state.step_remainder <= player_state.step_per_frame) {
              player_state.position.y -= player_state.step_remainder;
@@ -1374,7 +1388,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
              player_state.step_per_frame = 0.0f;
              player_state.step_remainder = 0.0f;
          } else {
-@@ -85,6 +452,10 @@ int Player_CollideWithMap(void) {
+@@ -85,6 +466,10 @@ int Player_CollideWithMap(void) {
              player_state.position.y -= player_state.step_per_frame;
          }
      }
@@ -1385,7 +1399,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
      floor_height = D_00446968[0];
      Vector_Copy(wall_point, &player_state.position);
      found = FALSE;
-@@ -120,12 +491,12 @@ int Player_CollideWithMap(void) {
+@@ -120,12 +505,12 @@ int Player_CollideWithMap(void) {
                  ((void (*)(void *))Collision_TransformMeshPoints)(model); // match: called as if it returned nothing
                  if (player_state.ground_effect_active == 0) {
                      strips_left = mesh->hazard_strip_count;
@@ -1400,7 +1414,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                                            &player_state.position);
                              if (COLLISION_RESULT->hit != 0 && player_state.position.y - 230.0f <= COLLISION_RESULT->point[1]
                                  && COLLISION_RESULT->point[1] <= player_state.position.y) {
-@@ -143,13 +514,13 @@ int Player_CollideWithMap(void) {
+@@ -143,13 +528,13 @@ int Player_CollideWithMap(void) {
                      }
                  }
                  strips_left = mesh->wall_strip_count;
@@ -1417,7 +1431,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->wall_point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -165,22 +536,22 @@ int Player_CollideWithMap(void) {
+@@ -165,22 +550,22 @@ int Player_CollideWithMap(void) {
                  }
                  if (map == 0) {
                      strips_left = mesh->water_strip_count;
@@ -1445,7 +1459,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                                  }
                              }
                              strip_point++;
-@@ -196,12 +567,12 @@ int Player_CollideWithMap(void) {
+@@ -196,12 +581,12 @@ int Player_CollideWithMap(void) {
                      continue;
                  }
                  strips_left = mesh->floor_strip_count;
@@ -1460,7 +1474,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                                        &COLLISION_SCRATCH->point, reach);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < floor_height) {
                              found = TRUE;
-@@ -226,7 +597,7 @@ int Player_CollideWithMap(void) {
+@@ -226,7 +611,7 @@ int Player_CollideWithMap(void) {
              if (drop < 16.666666f) {
                  player_state.position.y = floor_height;
              } else {
@@ -1469,7 +1483,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                  player_state.step_per_frame = 16.666666f;
                  player_state.position.y -= 16.666666f;
                  player_state.step_remainder = drop - 16.666666f + 5.0f;
-@@ -239,15 +610,15 @@ int Player_CollideWithMap(void) {
+@@ -239,15 +624,15 @@ int Player_CollideWithMap(void) {
          }
      }
      if (((s32)(player_state.status_bits >> 33) & 1) || found) {
@@ -1488,7 +1502,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
      }
      if (player_state.ground_effect_active == 0) {
          player_state.ground_effect_frames = 0;
-@@ -295,16 +666,16 @@ void Player_PushOutOfWalls(void) {
+@@ -295,16 +680,16 @@ void Player_PushOutOfWalls(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1510,7 +1524,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                          if (COLLISION_RESULT->hit != 0) {
                              COLLISION_SCRATCH->push.x = COLLISION_SCRATCH->point.x - COLLISION_RESULT->point[0];
                              COLLISION_SCRATCH->push.y = 0.0f;
-@@ -323,6 +694,7 @@ void Player_PushOutOfWalls(void) {
+@@ -323,6 +708,7 @@ void Player_PushOutOfWalls(void) {
      }
      player_state.position.x = point->x;
      player_state.position.z = point->z;
@@ -1518,7 +1532,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
  }
  
  /* Finds the floor triangle under the player (the highest one within 10 below his feet; y grows downward) in
-@@ -360,15 +732,15 @@ void Player_FindFloorMaterial(void) {
+@@ -360,15 +746,15 @@ void Player_FindFloorMaterial(void) {
                      || record->highest[2] + 100.0f < player_state.position.z) {
                      continue;
                  }
@@ -1538,7 +1552,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                                        &COLLISION_SCRATCH->point, 10.0f);
                          if (COLLISION_RESULT->hit != 0 && COLLISION_RESULT->point[1] < lowest) {
                              lowest = COLLISION_RESULT->point[1];
-@@ -459,7 +831,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -459,7 +845,7 @@ void Player_CollideWithEntities(int climb) {
                  }
                  player_state.position.y = top;
                  stepped = TRUE;
@@ -1547,7 +1561,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
              }
          }
          player_state.position.y -= 1.0f;
-@@ -470,10 +842,10 @@ void Player_CollideWithEntities(int climb) {
+@@ -470,10 +856,10 @@ void Player_CollideWithEntities(int climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1560,7 +1574,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
          }
      }
      for (entity = active_entities_head; entity != NULL; entity = entity->next) {
-@@ -504,7 +876,7 @@ void Player_CollideWithEntities(int climb) {
+@@ -504,7 +890,7 @@ void Player_CollideWithEntities(int climb) {
                  if (entity->spawn_info->type_id == 0x9B && i != 3) {
                      continue;
                  }
@@ -1569,7 +1583,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
                  Vector_Copy(position, point);
                  if (!(body->unk00.flags & ENTITY_BODY_ROUND)) {
                      radius = body->radius * ENTITY_MODEL(entity)->scale_x;
-@@ -536,6 +908,59 @@ void Player_CollideWithEntities(int climb) {
+@@ -536,6 +922,59 @@ void Player_CollideWithEntities(int climb) {
     higher, so a low object is stepped onto; a step higher than 16.67 is taken over several frames
     (status bit 33). An object touched for the first time starts the timed flag its definition
     names. */
@@ -1629,7 +1643,7 @@ index 25f57b15fba1eb09103782657f9cb4dfe1f870a1..f6df14cb72b3fb6c99bf108fc9d8e438
  void Player_CollideWithMapObjects(s32 climb) {
      f32 old_position[4];
      s32 hit = FALSE;
-@@ -563,15 +988,16 @@ void Player_CollideWithMapObjects(s32 climb) {
+@@ -563,15 +1002,16 @@ void Player_CollideWithMapObjects(s32 climb) {
                  player_state.position.y = old_position[1] - step;
                  player_state.step_remainder = rise - step + 5.0f;
                  player_state.step_per_frame = step;
@@ -1932,7 +1946,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e201144229 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2a71f2329 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -8,9 +8,23 @@
@@ -2171,7 +2185,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
  
  void Player_UpdateWeaponAim(void) {
      float vec[4];
-@@ -1060,25 +1157,49 @@ extern f32 identity_matrix[16];
+@@ -1060,25 +1157,53 @@ extern f32 identity_matrix[16];
  
  /* the pad bits of each control */
  
@@ -2184,7 +2198,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
  int Angle_Approach(float *, float, float);
  int Sound_PlayMap(int);
  int Player_CollideWithMap(void);
-+int Player_AnythingBelow(f32 x, f32 y, f32 z); /* PC: player_collision.c */
++int Player_AnythingBelow(f32 x, f32 y, f32 z, s32 around); /* PC: player_collision.c */
 +void Player_StopCrossingWalls(void); /* PC: player_collision.c */
  void Player_PushOutOfWalls(void);
  void Player_FindFloorMaterial(void);
@@ -2204,7 +2218,10 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
 +   reach (a fence's top), from which a push can throw him over the edge of the world or onto a cliff's edge the
 +   game kept him from. Before the floor's search `check_below` is his being in the air: whether a walk takes him
 +   onto a map object (a bridge) is not known yet. After it, a move taken back from a floor he stood on leaves
-+   him standing there. */
++   him standing there. A floor up to a step over his feet counts as under him: the game climbs it. Where the game found a floor
++   this frame, one a hair beside the line counts too (Player_AnythingBelow's `around`): a stair's seam. */
++#define STEP_UP_REACH 75.0f /* the floor's search reaches this far over his feet: a stair's step he climbs */
++
 +static void Player_GuardMove(s32 check_below, s32 after) {
 +    if (!port_gameplay_changes() || player_state.death_timer != 0) {
 +        return;
@@ -2212,9 +2229,10 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
 +    Player_StopCrossingWalls();
 +    if (check_below &&
 +        (player_state.position.x != player_previous.position.x || player_state.position.z != player_previous.position.z) &&
-+        !Player_AnythingBelow(player_state.position.x, player_state.position.y - 1.0f, player_state.position.z) &&
++        !Player_AnythingBelow(player_state.position.x, player_state.position.y - STEP_UP_REACH, player_state.position.z,
++                              after && !((s32)(player_state.status_bits >> 34) & 1)) &&
 +        (player_previous.floor_map_object != 0 ||
-+         Player_AnythingBelow(player_previous.position.x, player_previous.position.y - 1.0f, player_previous.position.z))) {
++         Player_AnythingBelow(player_previous.position.x, player_previous.position.y - 1.0f, player_previous.position.z, TRUE))) {
 +        player_state.position.x = player_previous.position.x;
 +        player_state.position.z = player_previous.position.z;
 +        if (after && !((s32)(player_previous.status_bits >> 34) & 1) && player_previous.floor_map_object == 0) {
@@ -2228,7 +2246,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
  /* Moves the player for one frame: the pad bits in `buttons` turn, look and walk; then gravity,
     collision in steps of 25 units, landing, and the push of the floor. */
  void Player_Move(u16 buttons, u16 unused_pressed) {
-@@ -1167,6 +1288,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1167,6 +1292,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      if ((s32)(player_state.status_bits >> 35) & 1) {
          top_speed *= 1.6f;
      }
@@ -2242,7 +2260,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      if ((s32)(player_state.status_bits >> 36) & 1) {
          buttons &= look_down_button | look_up_button;
      }
-@@ -1348,13 +1476,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1348,13 +1480,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2297,7 +2315,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      } else {
          player_state.fall_speed = 0.0f;
      }
-@@ -1365,6 +1534,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1365,6 +1538,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          delta.x *= 0.5f;
          delta.y *= 0.5f;
      }
@@ -2319,7 +2337,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      player_state.rotation.y = Angle_Wrap(player_state.rotation.y + delta.y);
      player_state.rotation.x += delta.x;
      if (player_state.rotation.x > 1.012291f) {
-@@ -1405,10 +1589,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1405,10 +1593,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  Vector_Add(&player_state, &player_state, &delta);
              }
          }
@@ -2337,7 +2355,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
              if (player_state.floor_material == 6 && player_state.floor_map_object != 0 && ((MapObject *)player_state.floor_map_object)->definition->kind == 12) {
                  Player_FindFloorMaterial();
              }
-@@ -1421,11 +1612,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1421,11 +1616,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                              Sound_PlayMap(0x38);
                          }
                      }
@@ -2352,7 +2370,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
                              if (player_state.landing_dip_depth > 150.0f) {
                                  player_state.landing_dip_depth = 150.0f;
                              }
-@@ -1440,6 +1631,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1440,6 +1635,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  player_state.airborne_start_y = player_previous.position.y;
              }
          }
@@ -2361,7 +2379,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
          if (player_state.map_index == 0xFFFF) {
              player_state.map_index = 0;
              player_state.record_flag_block = 0;
-@@ -1447,7 +1640,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1447,7 +1644,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      }
  
      if ((s32)(player_state.status_bits >> 37) & 1) {
@@ -2370,7 +2388,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
          if (player_state.landing_dip_frame++ >= player_state.landing_dip_frames) {
              player_state.status_bits &= ~PLAYER_FLAG_37;
              player_state.landing_dip_offset = 0.0f;
-@@ -1500,7 +1693,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1500,7 +1697,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2380,7 +2398,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -1509,7 +1703,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1509,7 +1707,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
  
  /* What the ground under the player does to him: death, poison (by chance or at once), damage, or experience. */
  void Player_ApplyGroundEffects(void) {
@@ -2389,7 +2407,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,10 +1769,11 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,10 +1773,11 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -2402,7 +2420,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      if (amount > 0) {
          Player_TakeDamage(amount);
          if (player_state.equipment[EQUIP_BOOT] != ITEM_WORN_INDEX(ITEM_ABSORPTION_BOOTS)) {
-@@ -1608,7 +1803,7 @@ void Player_StopWalking(void) {
+@@ -1608,7 +1807,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -2411,7 +2429,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1818,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1822,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -2420,7 +2438,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1830,7 +2025,7 @@ void Player_UpdateStatus(void) {
+@@ -1830,7 +2029,7 @@ void Player_UpdateStatus(void) {
  
      if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -2429,7 +2447,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
              if (player_state.power_gauge < 0) {
                  player_state.power_gauge = 0;
              }
-@@ -1842,7 +2037,7 @@ void Player_UpdateStatus(void) {
+@@ -1842,7 +2041,7 @@ void Player_UpdateStatus(void) {
                      if (rate < 20) {
                          rate = 20;
                      }
@@ -2438,7 +2456,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
                      if (player_state.power_gauge > GAUGE_FULL) {
                          player_state.power_gauge = GAUGE_FULL;
                      }
-@@ -1854,6 +2049,10 @@ void Player_UpdateStatus(void) {
+@@ -1854,6 +2053,10 @@ void Player_UpdateStatus(void) {
          } else {
              player_state.power_gauge = 0;
          }
@@ -2449,7 +2467,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..7ecd8acbdcc0f2cab1e27d443a7b79e2
      }
      if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
-@@ -1887,6 +2086,12 @@ void Player_UpdateStatus(void) {
+@@ -1887,6 +2090,12 @@ void Player_UpdateStatus(void) {
      }
      if ((u16)player_state.timed_flags[5] != 0) {
          player_state.magic_gauge = 0;

@@ -90,6 +90,10 @@ def judge(frames):
 
 def run_map(args, base, number, places, folder):
     os.makedirs(folder, exist_ok=True)
+    if args.vanilla:  # the game as it was: Gameplay Changes off
+        os.makedirs(os.path.join(folder, "data"), exist_ok=True)
+        with open(os.path.join(folder, "data", "settings.json"), "w") as f:
+            json.dump({"version": 3, "mods": {"gameplay_changes": False}}, f)
     views = []
     for p, place in enumerate(places):
         for k in range(args.headings):
@@ -108,6 +112,8 @@ def run_map(args, base, number, places, folder):
     cmd = [args.exe, "--disc", args.disc, "--no-audio", "--fast", "--headless", "--frames", str(last), "--clock",
            map_tour.CLOCK, "--saves", "none", "--input", pad, "--quick-load", loads]
     env = dict(os.environ, KF4_DATA_DIR=os.path.join(folder, "data"), KF4_PLAYER_TRACE="1")
+    if args.vanilla:
+        env["KF4_READ_SETTINGS"] = "1"  # (a pad script's run reads settings.json only when asked)
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                             env=env)
     with open(os.path.join(folder, "output.txt"), "w") as f:
@@ -144,6 +150,7 @@ def main():
     parser.add_argument("--headings", type=int, default=2)
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--no-jump", action="store_true")
+    parser.add_argument("--vanilla", action="store_true", help="with Gameplay Changes off")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     base = map_tour.read_base(args.base)
