@@ -942,7 +942,12 @@ ScreenVkRetro retro_draw(int picture_w, int picture_h, int window_w, int window_
     if (r.key != VK_NULL_HANDLE) {
         // (Surface-Stable: the models' surfaces drawn in their own pixels by the renderer, each a colour; the stages
         // work at the picture's own pixels, the sky and the arm in blocks of Pixel Size there)
-        r.screen_block = pixel == 0 ? 1.0f : float(scale_y * pixel);
+        // (the sky's and the held arm's pixels, on the screen: the world's, one World Cell Size at 1,024 units, the
+        // middle of a room's view, as it looks on the screen (the projection's 512 a unit at 1 away), never under a
+        // pixel of Pixel Size, so the sky is as coarse as the walls before it)
+        const float least_px = pixel == 0 ? 1.0f : float(scale_y * pixel);
+        r.screen_block = std::max(least_px, std::round(float(std::max(port_settings.retro_world, 1)) * 512.0f *
+                                                       float(scale_y) / 1024.0f));
         r.blocks_w = picture_w;
         r.blocks_h = picture_h;
         r.block_w = r.block_h = 1.0f;

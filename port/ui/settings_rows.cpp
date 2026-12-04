@@ -393,8 +393,9 @@ void set_retro_world(int units) {
     port_settings.retro_world = units;
     changed();
 }
-const Choice ring_starts[] = {{"Auto", 0},  {"128", 128},   {"256", 256},   {"512 (default)", 512},
-                              {"1024", 1024}, {"2048", 2048}, {"4096", 4096}};
+const Choice ring_starts[] = {{"Auto (default)", 0}, {"128", 128},   {"256", 256},   {"512", 512},
+                              {"1024", 1024},      {"2048", 2048}, {"4096", 4096}, {"8192", 8192},
+                              {"16384", 16384}};
 const Choice creature_cells[] = {{"1/16", 1}, {"1/8", 2}, {"1/4 (default)", 4}, {"1/2", 8}, {"Same", 16},
                                   {"Double", 32}};
 int get_retro_creature() {
@@ -556,9 +557,9 @@ const SettingRow display_rows[] = {
      "Screen Shader.",
      RowKind::toggle, on_off, {}, get_retro, set_retro},
     {"Palette",
-     "The colours the picture is limited to. Holyland: the game's own colours. Core Descent: Faultline's. Torchlight, "
-     "Moonlight, Ember, Amber, "
-     "Bone and Verdant: moods made for it. The number is how many colours.\nYour own palette images (.png, .bmp or "
+     "The colours the picture is limited to (the number is how many). Holyland: the game's own colours. Core "
+     "Descent: Faultline's. Then old games' palettes (Doom, Diablo, Quake, Hexen ...) and a few general ones of 64. "
+     "[ and ] step through them in play.\nYour own palette images (.png, .bmp or "
      ".tga) in the palettes folder of your data folder come after them.\nNone: full colour, or the Colour Levels "
      "below.",
      RowKind::number, {}, {0, 0, 1}, get_retro_palette, set_retro_palette, nullptr, describe_retro_palette,

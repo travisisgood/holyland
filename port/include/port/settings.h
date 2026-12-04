@@ -55,7 +55,7 @@ typedef struct {
                                dithered; "retro_hard_steps") */
     int retro_surface;      /* the dither pinned to the surfaces' texels, not the screen (on; the scene renderer's) */
     int retro_ring;         /* Surface-Stable's Ring Start: from this distance out the cells grow in bands, twice at each
-                               doubling of the distance; 0 Auto, from where a cell is under a pixel (512) */
+                               doubling of the distance; 0 Auto, from where a cell is under a pixel (0) */
     int retro_creature;     /* Surface-Stable's creatures' cells: sixteenths of the world's (4: a quarter, about half the
                                world's on the screen, their models drawn in bones' units about twice the world's) */
     int retro_world;        /* Surface-Stable's cells' size in the world's units (4: about a PS2 pixel at 800 away, the

@@ -160,6 +160,41 @@ HOLYLAND_SIZES = [16, 32, 64, 128, 256]
 BALANCED_SIZES = [16, 32, 128, 256]  # (balanced_palette's: no longer built in)
 CORE_DESCENT_SIZES = [96, 128, 256]
 
+# Old games' palettes and a few general 64-colour ones, from Travis's Faultline set (textures/palettes/<file>.png: their
+# opaque colours first come first kept, as the game reads a palette image), kept in tools/palettes/game_<file>.txt;
+# --faultline DIR reads them again. In place of the one-hue moods (Torchlight, Moonlight, Ember, Amber, Bone, Verdant),
+# 2026-12-03.
+OLD_GAMES = [
+    ("blood", "Blood"), ("chrono", "Chrono Trigger"), ("cnc", "Command & Conquer"), ("chaosengine", "The Chaos Engine"),
+    ("diablo", "Diablo"), ("doom", "Doom"), ("duke3d", "Duke Nukem 3D"), ("dune2", "Dune II"), ("ega64", "EGA"),
+    ("fallout", "Fallout"), ("ff6", "Final Fantasy VI"), ("halflife", "Half-Life"), ("hexen", "Hexen"),
+    ("metalslug", "Metal Slug"), ("nes", "NES"), ("quake", "Quake"), ("rott", "Rise of the Triad"),
+    ("starcraft", "StarCraft"), ("supermetroid", "Super Metroid"), ("sotn", "Symphony of the Night"),
+    ("warcraft2", "Warcraft II"), ("wolf3d", "Wolfenstein 3D"), ("xcom", "X-COM"),
+    ("aap64", "AAP"), ("dark64", "Dark"), ("earth64", "Earth"), ("muted64", "Muted"),
+]
+
+
+def read_palette_image(path):
+    from PIL import Image
+    seen, out = set(), []
+    for px in Image.open(path).convert("RGBA").getdata():
+        if px[3] < 128 or px[:3] in seen:
+            continue
+        seen.add(px[:3])
+        out.append(px[:3])
+        if len(out) == 256:
+            break
+    return out
+
+
+def save_old_games(faultline_dir):
+    os.makedirs(SAVED, exist_ok=True)
+    for file, _name in OLD_GAMES:
+        pal = read_palette_image(os.path.join(faultline_dir, file + ".png"))
+        with open(os.path.join(SAVED, f"game_{file}.txt"), "w") as f:
+            f.write("".join(f"{r:02x}{g:02x}{b:02x}\n" for r, g, b in pal))
+
 
 def balanced_palette(k, seed=7):
     """k colours spread evenly through every colour sRGB can show, in OKLab: a centroidal Voronoi tessellation (k-means
@@ -304,9 +339,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--frames", help="pictures of the game to make the Holyland palettes from")
     parser.add_argument("--swatch", help="also write a picture of every palette here")
+    parser.add_argument("--faultline", help="Faultline's textures/palettes folder: the old games' palettes read again")
     args = parser.parse_args()
     if args.frames:
         save_holyland(holyland_palettes(args.frames))
+    if args.faultline:
+        save_old_games(args.faultline)
     holy = load_holyland()
     palettes = [(f"Holyland {k}", holy[k]) for k in HOLYLAND_SIZES if k in holy]
     # Travis's Core Descent palettes from Faultline (its textures/palettes/coredescent*.png, their opaque colours
@@ -317,13 +355,12 @@ def main():
         if os.path.exists(path):
             palettes.append((f"Core Descent {k}",
                              [tuple(int(line[i:i + 2], 16) for i in (0, 2, 4)) for line in open(path) if line.strip()]))
-    for family, sizes in FAMILIES.items():
-        for size, spec in sorted(sizes.items()):
-            palettes.append((f"{family} {size}", ramps_palette(size, spec)))
-    for name, pal in palettes:
-        expected = int(name.split()[-1])
-        if len(pal) != expected:
-            print(f"warning: {name} has {len(pal)} colours", file=sys.stderr)
+    # (the one-hue moods, FAMILIES, are no longer built in: ramps_palette is kept for a palette made that way)
+    for file, name in OLD_GAMES:
+        path = os.path.join(SAVED, f"game_{file}.txt")
+        if os.path.exists(path):
+            pal = [tuple(int(line[i:i + 2], 16) for i in (0, 2, 4)) for line in open(path) if line.strip()]
+            palettes.append((f"{name} {len(pal)}", pal))
     write_header(palettes)
     if args.swatch:
         swatch(palettes, args.swatch)

@@ -245,13 +245,15 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   each cell deciding by its nearest corner, coarsest first, so they nest. The records carry the world size and the
   picture's scale beside the least size (`SCN_WORLD_SHIFT`, `SCN_SCALE_SHIFT`). The screen-sized cells before it
   (powers of two by each surface's own footprint) put cells of twice the size beside each other.
-- Ring Start (`retro_ring`, 512 by default; 0 Auto, from where a cell is under a pixel of Pixel Size): from it out
+- Ring Start (`retro_ring`, Auto by default: from where a cell is under a pixel of Pixel Size; or 128 to 16,384 units): from it out
   the cells switch up in bands, twice at each doubling of the distance (up to 10), so far surfaces keep about one
   pixel size on the screen, as Faultline's frozen texels grown in bands. Creature Cell Size (`retro_creature`,
   sixteenths of the world's, 4): a creature's draws (program 0x280, `SCN_CREATURE`) are in its bones' units, about
   twice the world's on the screen at the same size; a quarter of it keeps their detail.
 - The sky gets the screen's dither in Surface-Stable mode too, however a map marks its sky records: what is 30,000
-  units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's.
+  units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's,
+  in pixels as the world's look (one World Cell Size at 1,024 units on the screen, never under Pixel Size), the held
+  arm's too.
   Some maps' skies were map records not marked: far off, their world cells under a pixel, the dither lost to them.
 - `[` and `]` (Key Bindings: Retro look: previous / next palette) step through the palettes, a notice naming it.
 - The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a
@@ -261,9 +263,10 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   the colour "the other side" picked instead was at times a far one, specks of orange in a grey sky (2026-12-03).
 - Built-in palettes (`tools/make_palettes.py` into `port/platform/retro_palettes.h`, listed before the folder's):
   Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Core Descent 96, 128
-  and 256 (Travis's from Faultline, `tools/palettes/coredescent_*.txt`), and ramps made in OKLCh (Torchlight,
-  Moonlight, Ember, Amber, Bone, Verdant). Balanced (an even spread of the sRGB gamut in OKLab) was taken out for Core
-  Descent: it suited the game poorly.
+  and 256 (Travis's from Faultline, `tools/palettes/coredescent_*.txt`), and 23 old games' palettes and four general
+  ones of 64 from his Faultline set (`tools/palettes/game_*.txt`, `--faultline DIR` reads them again). Balanced (an
+  even spread of the sRGB gamut) and the one-hue moods made in OKLCh (Torchlight, Moonlight, Ember, Amber, Bone,
+  Verdant) were taken out: they suited the game poorly.
 - Surface-stable dither (`retro_surface`, on): the scene renderer draws a surface key beside each RGBA8 target while
   it is on (`pcr_set_surface_keys`; `Drawer::key_for`, the plain and darkening passes' second attachment, made and
   kept by the target's cookie). `pcr_prim.h` writes it (`o_key`): a cell pinned to the texture about a picture
