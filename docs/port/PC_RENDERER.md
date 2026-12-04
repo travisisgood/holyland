@@ -245,6 +245,11 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   each cell deciding by its nearest corner, coarsest first, so they nest. The records carry the world size and the
   picture's scale beside the least size (`SCN_WORLD_SHIFT`, `SCN_SCALE_SHIFT`). The screen-sized cells before it
   (powers of two by each surface's own footprint) put cells of twice the size beside each other.
+- Ring Start (`retro_ring`, 512 by default; 0 Auto, from where a cell is under a pixel of Pixel Size): from it out
+  the cells switch up in bands, twice at each doubling of the distance (up to 10), so far surfaces keep about one
+  pixel size on the screen, as Faultline's frozen texels grown in bands. Creature Cell Size (`retro_creature`,
+  sixteenths of the world's, 4): a creature's draws (program 0x280, `SCN_CREATURE`) are in its bones' units, about
+  twice the world's on the screen at the same size; a quarter of it keeps their detail.
 - The sky gets the screen's dither in Surface-Stable mode too, however a map marks its sky records: what is 30,000
   units or more from the eye (near the far plane's 65,535; a room's views run 400 to 2,200) is drawn as the screen's.
   Some maps' skies were map records not marked: far off, their world cells under a pixel, the dither lost to them.

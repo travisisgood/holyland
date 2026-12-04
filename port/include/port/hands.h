@@ -102,6 +102,13 @@ typedef enum {
     PORT_HANDS_LAYOUT_COUNT
 } PortHandsLayout;
 
+/* the cards' order, left to right */
+typedef enum {
+    PORT_HANDS_ORDER_WEAPON_FIRST, /* weapon, spell, item (the default: as the keys number them) */
+    PORT_HANDS_ORDER_SPELL_FIRST,  /* spell, item, weapon (the hands mod's first, as a pad's buttons lie) */
+    PORT_HANDS_ORDER_COUNT
+} PortHandsOrder;
+
 /* the cards' shape */
 typedef enum {
     PORT_HANDS_CARDS_TALL, /* the default */
@@ -120,6 +127,7 @@ typedef struct {
     PortHandsCorner corner; /* where it is */
     PortHandsLayout layout;
     PortHandsCards cards;
+    PortHandsOrder order;
 } PortHandsOptions;
 extern PortHandsOptions port_hands;
 /* The Quick Slots in play: on, and the game's Gameplay Changes on (port_gameplay_changes); port_hands.enabled alone is the
@@ -135,9 +143,11 @@ void port_hands_set_scale(float scale); /* clamped to PORT_HANDS_SCALE_MIN to _M
 void port_hands_set_corner(PortHandsCorner corner);
 void port_hands_set_layout(PortHandsLayout layout);
 void port_hands_set_cards(PortHandsCards cards);
+void port_hands_set_order(PortHandsOrder order);
 /* settings.json's names, also shown */
 extern const char *const port_hands_corner_names[PORT_HANDS_CORNER_COUNT];
 extern const char *const port_hands_layout_names[PORT_HANDS_LAYOUT_COUNT];
+extern const char *const port_hands_order_names[PORT_HANDS_ORDER_COUNT];
 extern const char *const port_hands_cards_names[PORT_HANDS_CARDS_COUNT];
 
 /* ---- The hands kept (port/platform/hands.c keeps them, game/hands.c changes them) --------------------- */

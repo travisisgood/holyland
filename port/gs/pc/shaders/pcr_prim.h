@@ -794,11 +794,17 @@ void main() {
         // the screen near, smaller far; and where one would be under cell_px pixels, cells twice the size and so on
         // out, in rings by the distance from the eye (radial: turning the view moves no ring). Each cell decides its
         // ring by its nearest corner, the coarsest first, so every pixel of a cell decides alike and the rings nest.
-        uint cell_px = (pc.factors >> SCN_CELL_SHIFT) & 0xFFu;
+        uint cell_px = (pc.factors >> SCN_CELL_SHIFT) & 0x3Fu;
+        uint ring_code = (pc.factors >> SCN_RING_SHIFT) & 0xFu;
         float world = exp2((float((pc.factors >> SCN_WORLD_SHIFT) & 0xFFu) - 128.0) / 8.0);
+        if ((pc.factors & SCN_CREATURE) != 0u) { // (a creature's own size, in its bones' units: Creature Cell Size)
+            world *= exp2(float(int((pc.factors >> SCN_CREATURE_SHIFT) & 7u) - 4));
+        }
         float scale = float(max((pc.factors >> SCN_SCALE_SHIFT) & 0x1Fu, 1u));
         // (the distance a cell of `world` is cell_px pixels at: the projection's 512 a unit at 1 away, by the scale)
-        float ring_start = world * 512.0 * scale / float(max(cell_px, 1u));
+        // (Ring Start: from there out, a band at each doubling of the distance, its cells twice the last's: Faultline's
+        // frozen texels grown in bands to hold their size on the screen; Auto: from where a cell is under cell_px)
+        float ring_start = ring_code != 0u ? exp2(float(ring_code + 5u)) : world * 512.0 * scale / float(max(cell_px, 1u));
         mat2 per_pixel = mat2(flat_dx, flat_dy); // (the plane's change for a pixel across, and down)
         float det = determinant(per_pixel);
         mat2 to_pixels = abs(det) > 1.0e-20 ? inverse(per_pixel) : mat2(0.0);
@@ -811,7 +817,7 @@ void main() {
         bool past_rings = q > 0.0 && sqrt(1.0 + dot(here_off, here_off)) / q >= 30000.0;
         vec2 size = vec2(world);
         vec2 cell = floor(flat_at / size);
-        for (int ring = 6; ring >= 1 && on_model && !past_rings && cell_px > 0u; ring--) {
+        for (int ring = 10; ring >= 1 && on_model && !past_rings && cell_px > 0u; ring--) {
             float s = world * exp2(float(ring));
             vec2 c = floor(flat_at / s);
             float nearest = 1.0e30;

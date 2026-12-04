@@ -94,9 +94,12 @@ void pcr_set_present_scale(int width, int height, float sharpen);
 /* The retro look's surface keys (port/include/port/retro.h): the scene renderer draws them and hands them over with
    each picture (GsnScanout's key_view) */
 void pcr_set_surface_keys(int on);
-/* ... and its surface pixels: a cell's least size on the screen in the picture's pixels (0 none), its size in the world
-   (log2 of the units times 8, plus 128) and the picture's scale */
-void pcr_set_surface_cells(int px, int world_code, int scale);
+/* ... and its surface pixels: a cell's least size on the screen in the picture's pixels (0 none), the rings' start (0
+   where a cell is under that, else 2^(n + 5) units), its size in the world (log2 of the units times 8, plus 128) and
+   the picture's scale */
+void pcr_set_surface_cells(int px, int ring_code, int world_code, int scale);
+/* ... a creature's cells: the world's times 2^(exponent - 4), 0 to 7 */
+void pcr_set_surface_creature(int exponent);
 int pcr_display_rect(const uint64_t *privileged, GsnRect *rect);
 void pcr_read_rect(const GsnRect *rect, uint32_t *rgba);
 

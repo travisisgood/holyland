@@ -393,6 +393,24 @@ void set_retro_world(int units) {
     port_settings.retro_world = units;
     changed();
 }
+const Choice ring_starts[] = {{"Auto", 0},  {"128", 128},   {"256", 256},   {"512 (default)", 512},
+                              {"1024", 1024}, {"2048", 2048}, {"4096", 4096}};
+const Choice creature_cells[] = {{"1/16", 1}, {"1/8", 2}, {"1/4 (default)", 4}, {"1/2", 8}, {"Same", 16},
+                                  {"Double", 32}};
+int get_retro_creature() {
+    return port_settings.retro_creature;
+}
+void set_retro_creature(int sixteenths) {
+    port_settings.retro_creature = sixteenths;
+    changed();
+}
+int get_retro_ring() {
+    return port_settings.retro_ring;
+}
+void set_retro_ring(int units) {
+    port_settings.retro_ring = units;
+    changed();
+}
 bool retro_surface_shown() {
     return port_settings.retro != 0 && port_settings.retro_surface != 0;
 }
@@ -571,6 +589,16 @@ const SettingRow display_rows[] = {
      "one is that size, like a texture's own pixels: bigger up close, smaller far away. Far off, where they would be "
      "smaller than Pixel Size, they grow in rings.",
      RowKind::choice, world_cells, {}, get_retro_world, set_retro_world, nullptr, nullptr, retro_surface_shown},
+    {"Creature Cell Size",
+     "Surface-Stable: the pixels painted on creatures and characters, as a share of World Cell Size. Their models are "
+     "drawn in their own units, so Same comes out about twice the world's on the screen; smaller keeps their detail.",
+     RowKind::choice, creature_cells, {}, get_retro_creature, set_retro_creature, nullptr, nullptr,
+     retro_surface_shown},
+    {"Ring Start",
+     "Surface-Stable: from this distance out (in the world's units) the pixels switch up in bands, twice the size at "
+     "each doubling of the distance, so far things keep about the same pixel size on the screen as Faultline's do. "
+     "Nearer, every pixel is World Cell Size.\nAuto: only where they would get smaller than Pixel Size.",
+     RowKind::choice, ring_starts, {}, get_retro_ring, set_retro_ring, nullptr, nullptr, retro_surface_shown},
     {"Dither Size", "How many pixels (of Pixel Size) each step of the pattern covers, a side.", RowKind::number, {},
      {1, 8, 1},
      get_retro_cell, set_retro_cell, nullptr, describe_retro_cell, retro_dithers},
@@ -1460,6 +1488,15 @@ int get_hands_layout() {
 void set_hands_layout(int layout) {
     port_hands_set_layout(PortHandsLayout(layout));
 }
+const Choice hands_orders[] = {{"Weapon, Spell, Item", PORT_HANDS_ORDER_WEAPON_FIRST},
+                               {"Spell, Item, Weapon", PORT_HANDS_ORDER_SPELL_FIRST}};
+static_assert(std::size(hands_orders) == PORT_HANDS_ORDER_COUNT);
+int get_hands_order() {
+    return int(port_hands.order);
+}
+void set_hands_order(int order) {
+    port_hands_set_order(PortHandsOrder(order));
+}
 const Choice hands_cards[] = {{"Tall", PORT_HANDS_CARDS_TALL}, {"Square", PORT_HANDS_CARDS_SQUARE}};
 static_assert(std::size(hands_cards) == PORT_HANDS_CARDS_COUNT);
 int get_hands_cards() {
@@ -1808,8 +1845,10 @@ const SettingRow gameplay_rows[] = {
      set_hands_size, nullptr, describe_percent, nullptr, hands_on},
     {"HUD Position", "Top Left places the slots below the health and magic bars.", RowKind::choice, hands_corners, {},
      get_hands_corner, set_hands_corner, nullptr, nullptr, nullptr, hands_on},
-    {"HUD Layout", "Cross: item slot set lower.\nRow: all three in a line.", RowKind::choice, hands_layouts,
+    {"HUD Layout", "Cross: the middle slot set lower.\nRow: all three in a line.", RowKind::choice, hands_layouts,
      {}, get_hands_layout, set_hands_layout, nullptr, nullptr, nullptr, hands_on},
+    {"Slot Order", "The three slots from left to right.", RowKind::choice, hands_orders, {}, get_hands_order,
+     set_hands_order, nullptr, nullptr, nullptr, hands_on},
     {"Card Shape", "", RowKind::choice, hands_cards, {}, get_hands_cards, set_hands_cards, nullptr, nullptr, nullptr,
      hands_on},
 };

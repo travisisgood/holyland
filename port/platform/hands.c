@@ -20,7 +20,18 @@
 #include "port/platform.h"
 #include "port/settings.h"
 
-PortHandsOptions port_hands = {0, 0, 1, 1.0f, PORT_HANDS_BOTTOM_LEFT, PORT_HANDS_LAYOUT_CROSS, PORT_HANDS_CARDS_TALL};
+PortHandsOptions port_hands = {0,
+                               0,
+                               1,
+                               1.0f,
+                               PORT_HANDS_BOTTOM_LEFT,
+                               PORT_HANDS_LAYOUT_CROSS,
+                               PORT_HANDS_CARDS_TALL,
+                               PORT_HANDS_ORDER_WEAPON_FIRST};
+const char *const port_hands_order_names[PORT_HANDS_ORDER_COUNT] = {
+    [PORT_HANDS_ORDER_WEAPON_FIRST] = "weapon first",
+    [PORT_HANDS_ORDER_SPELL_FIRST] = "spell first",
+};
 const char *const port_hands_corner_names[PORT_HANDS_CORNER_COUNT] = {
     [PORT_HANDS_BOTTOM_LEFT] = "bottom left",
     [PORT_HANDS_BOTTOM_RIGHT] = "bottom right",
@@ -98,6 +109,10 @@ void port_hands_settings_read(const void *mods_json) {
     if (found >= 0) {
         port_hands.layout = (PortHandsLayout)found;
     }
+    found = named(cJSON_GetObjectItemCaseSensitive(mods, "hands_order"), port_hands_order_names, PORT_HANDS_ORDER_COUNT);
+    if (found >= 0) {
+        port_hands.order = (PortHandsOrder)found;
+    }
     found = named(cJSON_GetObjectItemCaseSensitive(mods, "hands_cards"), port_hands_cards_names, PORT_HANDS_CARDS_COUNT);
     if (found >= 0) {
         port_hands.cards = (PortHandsCards)found;
@@ -124,6 +139,7 @@ void port_hands_settings_write(void *mods_json) {
     put_item(mods, "hands_scale", cJSON_CreateNumber(port_hands.scale));
     put_item(mods, "hands_corner", cJSON_CreateString(port_hands_corner_names[port_hands.corner]));
     put_item(mods, "hands_layout", cJSON_CreateString(port_hands_layout_names[port_hands.layout]));
+    put_item(mods, "hands_order", cJSON_CreateString(port_hands_order_names[port_hands.order]));
     put_item(mods, "hands_cards", cJSON_CreateString(port_hands_cards_names[port_hands.cards]));
     cJSON_DeleteItemFromObjectCaseSensitive(mods, "weapon_sets");
 }
@@ -141,6 +157,13 @@ void port_hands_set_fade(int on) {
 void port_hands_set_scale(float scale) {
     port_hands.scale = clamped_scale(scale);
     port_settings_changed();
+}
+
+void port_hands_set_order(PortHandsOrder order) {
+    if (order >= 0 && order < PORT_HANDS_ORDER_COUNT) {
+        port_hands.order = order;
+        port_settings_changed();
+    }
 }
 
 void port_hands_set_layout(PortHandsLayout layout) {

@@ -239,12 +239,22 @@ static Place place_of(const PortHandsOptions *o) {
 }
 
 /* ---- The cards ------------------------------------------------------------------------------------------------ */
+/* the card's place from the left, 0 to 2, by the order (port_hands.order): weapon, spell, item, or spell, item,
+   weapon. The middle one is the one the cross sets lower. */
+static int card_place(int card) {
+    if (port_hands.order == PORT_HANDS_ORDER_WEAPON_FIRST) {
+        return card == CARD_WEAPON ? 0 : card == CARD_SPELL ? 1 : 2;
+    }
+    return card;
+}
+
 static HudBox card_box(int card) {
     HudBox box;
+    int at = card_place(card);
 
-    box.x0 = (float)(card * (CARD_W + CARD_GAP));
+    box.x0 = (float)(at * (CARD_W + CARD_GAP));
     box.x1 = box.x0 + CARD_W;
-    box.y0 = card == CARD_HOTKEY ? place.drop : 0.0f;
+    box.y0 = at == 1 ? place.drop : 0.0f;
     box.y1 = box.y0 + place.card_h;
     return box;
 }

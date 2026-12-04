@@ -121,10 +121,12 @@ public:
         return keys_on_;
     }
     // Surface-Stable mode's surface pixels: each cell of the models' surfaces shaded as its centre is (pcr_prim.h; the
-    // records' factors from SCN_CELL_SHIFT): packed, the least size on the screen in picture pixels (bits 0-7, 0 none),
-    // the size in the world (8-15, log2 times 8 plus 128) and the picture's scale (16-20). Only with the keys on.
-    void set_cells(uint32_t packed) {
-        cell_bits_ = keys_on_ && (packed & 0xFFu) != 0 ? (packed & 0x1FFFFFu) << 8 : 0u;
+    // records' factors from SCN_CELL_SHIFT): packed, the least size on the screen in picture pixels (bits 0-5, 0 none),
+    // the rings' start (6-9), the size in the world (10-17, log2 times 8 plus 128) and the picture's scale (18-22). Only
+    // with the keys on.
+    void set_cells(uint32_t packed, uint32_t creature) {
+        cell_bits_ = keys_on_ && (packed & 0x3Fu) != 0 ? (packed & 0x7FFFFFu) << 8 : 0u;
+        creature_bits_ = cell_bits_ != 0 ? 0x4u | (creature & 7u) << 3 : 0u;
     }
     // colour's key: made if it has none (null when it cannot be), or only if it has one (key_of)
     const Vulkan::Image *key_for(const Vulkan::Image &colour);
@@ -352,7 +354,8 @@ private:
     uint64_t key_clock_ = 0;
     bool keys_possible_ = false, keys_on_ = false;
     bool keyed_pass_ = false; // (the pass being recorded draws a key: set_call_state's mask)
-    uint32_t cell_bits_ = 0;  // (set_cells: the records' factors' bits 8-28)
+    uint32_t cell_bits_ = 0;  // (set_cells: the records' factors' bits 8-30)
+    uint32_t creature_bits_ = 0; // (set_cells: a creature's draws' SCN_CREATURE and its size, bits 2-5)
     Vulkan::BindlessDescriptorPoolHandle table_pool_;
     Vulkan::BindlessDescriptorSet table_{};
     Counts counts_;

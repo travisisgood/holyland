@@ -1932,7 +1932,12 @@ extern "C" int port_vk_present(const uint32_t *pixels, uint32_t width, uint32_t 
         const int least = scale * std::max(port_settings.retro_pixel - 1, 0) + (port_settings.retro_pixel <= 1 ? 1 : 0);
         const int world_code =
             int(std::lround(std::log2(double(std::max(port_settings.retro_world, 1))) * 8.0)) + 128;
-        gsr_set_surface_cells(retro && port_settings.retro_surface ? least : 0, world_code, scale);
+        // (Ring Start: 0 Auto, else units, a power of two: its code n for 2^(n + 5))
+        const int ring = port_settings.retro_ring;
+        const int ring_code = ring <= 0 ? 0 : std::clamp(int(std::lround(std::log2(double(ring)))) - 5, 1, 15);
+        gsr_set_surface_cells(retro && port_settings.retro_surface ? least : 0, ring_code, world_code, scale);
+        // (Creature Cell Size: a fraction of the world's, 1/16 to 8, its log2 plus 4)
+        gsr_set_surface_creature(4 + int(std::lround(std::log2(std::max(port_settings.retro_creature, 1) / 16.0))));
     }
     {
         int scaling = port_video_scaling();

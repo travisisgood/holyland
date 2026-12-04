@@ -803,6 +803,7 @@ struct Settings {
     std::atomic<uint32_t> present_size{0}, present_sharpen{0};
     std::atomic<bool> surface_keys{false}; // (the retro look's surface keys: pcr_set_surface_keys)
     std::atomic<uint32_t> surface_cells{0}; // (its surface pixels: pcr_set_surface_cells)
+    std::atomic<uint32_t> surface_creature{2}; // (a creature's: the world's times 2^(this - 4))
     // (the controller's buttons: set on the main thread, read at each vblank on the PC renderer's)
     mutable std::mutex glyphs_lock;
     GsnGlyphs glyphs{};
@@ -4374,11 +4375,20 @@ bool pcr::surface_keys_wanted() {
     return settings().surface_keys.load(std::memory_order_relaxed);
 }
 
-extern "C" void pcr_set_surface_cells(int px, int world_code, int scale) {
-    const uint32_t packed = px > 0 ? uint32_t(std::min(px, 255)) | uint32_t(std::clamp(world_code, 0, 255)) << 8 |
-                                         uint32_t(std::clamp(scale, 1, 31)) << 16
+extern "C" void pcr_set_surface_cells(int px, int ring_code, int world_code, int scale) {
+    const uint32_t packed = px > 0 ? uint32_t(std::min(px, 63)) | uint32_t(std::clamp(ring_code, 0, 15)) << 6 |
+                                         uint32_t(std::clamp(world_code, 0, 255)) << 10 |
+                                         uint32_t(std::clamp(scale, 1, 31)) << 18
                                    : 0u;
     settings().surface_cells.store(packed, std::memory_order_relaxed);
+}
+
+extern "C" void pcr_set_surface_creature(int exponent) {
+    settings().surface_creature.store(uint32_t(std::clamp(exponent, 0, 7)), std::memory_order_relaxed);
+}
+
+uint32_t pcr::surface_creature_wanted() {
+    return settings().surface_creature.load(std::memory_order_relaxed);
 }
 
 uint32_t pcr::surface_cells_wanted() {

@@ -64,6 +64,8 @@ struct NativeBatch {
 bool surface_keys_wanted();
 // Surface-Stable mode's surface pixels, packed (scn_draw.h's Drawer::set_cells; pcr_set_surface_cells), 0 none
 uint32_t surface_cells_wanted();
+// ... a creature's cells: the world's times 2^(this less 4)
+uint32_t surface_creature_wanted();
 
 struct ShownRect {
     uint32_t bp = 0, bw = 0, psm = 0, x = 0, y = 0, w = 0, h = 0;

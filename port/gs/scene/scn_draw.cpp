@@ -443,7 +443,8 @@ void Drawer::prepare(const Scene &scene) {
         }
         for (uint32_t i = 0; i < m.pass_count; i++) {
             r.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | m.passes[i].mode << pcr::F_PASS_SHIFT;
-            r.factors = (alpha_one(m, i) ? scn_alpha_one : 0) | (d.screen_key ? scn_screen_key : 0) | cell_bits_;
+            r.factors = (alpha_one(m, i) ? scn_alpha_one : 0) | (d.screen_key ? scn_screen_key : 0) | cell_bits_ |
+                        (d.native && d.native_program == pcr::NativeProgram::vu1_280 ? creature_bits_ : 0u);
             records.push_back(r);
         }
     }
@@ -1451,8 +1452,9 @@ void Drawer::record_draw(const Scene &scene, const Pass &pass, uint32_t index, C
             continue;
         }
         push.flags = (m.push.flags & ~(3u << pcr::F_PASS_SHIFT)) | ap.mode << pcr::F_PASS_SHIFT;
-        push.factors = (push.factors & ~(scn_screen_key | 0x1FFFFFu << scn_cell_shift)) |
-                       (d.screen_key ? scn_screen_key : 0) | cell_bits_;
+        push.factors = (push.factors & ~(scn_screen_key | 0x3Cu | 0x7FFFFFu << scn_cell_shift)) |
+                       (d.screen_key ? scn_screen_key : 0) | cell_bits_ |
+                       (d.native && d.native_program == pcr::NativeProgram::vu1_280 ? creature_bits_ : 0u);
         c.push_constants(&push, 0, sizeof(push));
         if (d.native) {
             c.draw(command.vertexCount, 1, command.firstVertex, command.firstInstance);

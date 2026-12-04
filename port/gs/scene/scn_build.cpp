@@ -869,7 +869,7 @@ public:
         vblank_ = game_vblank;
         close_scene(true);
         drawer_.set_keys(pcr::surface_keys_wanted()); // (the retro look's surface keys, from the next scene)
-        drawer_.set_cells(pcr::surface_cells_wanted());
+        drawer_.set_cells(pcr::surface_cells_wanted(), pcr::surface_creature_wanted());
         last_stretch_ = std::move(stretch_);
         stretch_.clear();
         {

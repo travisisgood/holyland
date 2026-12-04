@@ -189,12 +189,18 @@ void pcr_take_record() {
 // (the scene's draws, pc.factors) the sky's or the held arm's: its surface key none, the retro look's screen dither
 // there (pcr_prim.h's o_key)
 #define SCN_SCREEN_KEY 0x2u
+// (the scene's draws, pc.factors) a creature's (program 0x280's, drawn in its bones' own units): its surface pixels'
+// size the world's times 2^(bits 3-5 less 4) (Creature Cell Size)
+#define SCN_CREATURE 0x4u
+#define SCN_CREATURE_SHIFT 3u
 // (the scene's draws, pc.factors' bits 8-15) Surface-Stable mode's surface pixels: a cell's least size in picture pixels,
 // 0 none (pcr_prim.h's surface pixels; scn_draw.cpp's Drawer::set_cells)
 #define SCN_CELL_SHIFT 8u
-// ... bits 16-23: the cells' size in the world, log2 times 8 plus 128; bits 24-28: the picture's scale
-#define SCN_WORLD_SHIFT 16u
-#define SCN_SCALE_SHIFT 24u
+// ... bits 18-25: the cells' size in the world, log2 times 8 plus 128; bits 26-30: the picture's scale
+#define SCN_RING_SHIFT 14u  // (bits 8-13 the least size, 14-17 the rings' start: 0 where a cell is under the least
+                            // size, else 2^(n + 5) units)
+#define SCN_WORLD_SHIFT 18u
+#define SCN_SCALE_SHIFT 26u
 
 #define PCR_NO_WALK_CLUT 0xFFFFFFFFu
 
