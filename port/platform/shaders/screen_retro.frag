@@ -21,6 +21,7 @@ layout(push_constant) uniform RetroConstants {
     float cell;    // a dither cell's size in blocks
     float levels;  // with no palette: levels a channel, 2.., or 0 for all
     float keyed;   // 1: surface_key is the picture's
+    float spread;  // the palette's usual gap between a colour and its nearest (OKLab): a step of the dither
 } retro;
 
 layout(location = 0) out vec4 out_color;
@@ -171,6 +172,21 @@ float threshold_at(ivec2 b) {
     return dither_pattern01(b / cell, int(retro.pattern));
 }
 
+// The palette's colour nearest lab (OKLab)
+int nearest(vec3 lab, int count) {
+    int near = 0;
+    float d_near = 1e9;
+    for (int i = 0; i < count; i++) {
+        vec3 v = palette.lab[i].xyz - lab;
+        float d = dot(v, v);
+        if (d < d_near) {
+            near = i;
+            d_near = d;
+        }
+    }
+    return near;
+}
+
 void main() {
     ivec2 b = ivec2(gl_FragCoord.xy);
     if (retro.keyed > 1.5) { // (developers', KF4_RETRO_KEYS=1: the surface keys shown as they are)
@@ -182,33 +198,18 @@ void main() {
     float threshold = threshold_at(b);
     int count = int(retro.count);
     if (count > 0) {
-        // the nearest colour and the next nearest
+        // Ordered dither on the palette: the picture's lightness moved up or down by the pattern's threshold, about a
+        // step of the palette's (its colours' usual gap to their nearest, retro.spread) at full Dither, then the
+        // nearest colour to that. Each band between two neighbouring colours dithered, never a far colour. Where
+        // Keep Small Steps Hard is on, a step to a colour nearer the undithered one than retro.gap stays hard.
         vec3 lab = oklab(linear);
-        int near = 0, next = 0;
-        float d_near = 1e9, d_next = 1e9;
-        for (int i = 0; i < count; i++) {
-            vec3 v = palette.lab[i].xyz - lab;
-            float d = dot(v, v);
-            if (d < d_near) {
-                next = near;
-                d_next = d_near;
-                near = i;
-                d_near = d;
-            } else if (d < d_next) {
-                next = i;
-                d_next = d;
-            }
-        }
+        int near = nearest(lab, count);
         int chosen = near;
-        if (count > 1 && retro.dither > 0.0) {
-            vec3 a = palette.lab[near].xyz, span = palette.lab[next].xyz - a;
-            float gap = length(span);
-            float width = retro.gap > 0.0 ? retro.dither * clamp((gap - retro.gap) / retro.gap, 0.0, 1.0) : retro.dither;
-            if (width > 0.0 && gap > 0.0) {
-                // how far toward the next colour, 1 at the midpoint between them; dithered over the last width of it
-                float t = clamp(2.0 * dot(lab - a, span) / (gap * gap), 0.0, 1.0);
-                float f = 0.5 * clamp(1.0 - (1.0 - t) / width, 0.0, 1.0);
-                chosen = f > threshold ? next : near;
+        if (retro.dither > 0.0) {
+            vec3 moved = lab + vec3((threshold - 0.5) * retro.spread * retro.dither, 0.0, 0.0);
+            chosen = nearest(moved, count);
+            if (retro.gap > 0.0 && distance(palette.lab[chosen].xyz, palette.lab[near].xyz) < retro.gap) {
+                chosen = near;
             }
         }
         out_color = vec4(palette.rgb[chosen].rgb, 1.0);

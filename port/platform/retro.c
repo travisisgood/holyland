@@ -36,7 +36,46 @@ static void oklab(const float rgb[3], float out[4]) {
     out[3] = 0.0f;
 }
 
+static int compare_floats(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+/* out->spread: the median of each colour's distance to its nearest, in OKLab */
+static void measure_spread(PortRetroPalette *out) {
+    float nearest[PORT_RETRO_COLOURS];
+    int n = out->count;
+    for (int i = 0; i < n; i++) {
+        float best = 1e9f;
+        for (int j = 0; j < n; j++) {
+            if (j != i) {
+                float dl = out->lab[i][0] - out->lab[j][0], da = out->lab[i][1] - out->lab[j][1],
+                      db = out->lab[i][2] - out->lab[j][2];
+                float d = sqrtf(dl * dl + da * da + db * db);
+                best = d < best ? d : best;
+            }
+        }
+        nearest[i] = best;
+    }
+    if (n < 2) {
+        out->spread = 0.0f;
+        return;
+    }
+    qsort(nearest, (size_t)n, sizeof(float), compare_floats);
+    out->spread = nearest[n / 2];
+}
+
+static int load_palette(const char *name, PortRetroPalette *out);
+
 int port_retro_palette_load(const char *name, PortRetroPalette *out) {
+    int n = load_palette(name, out);
+    if (n > 0) {
+        measure_spread(out);
+    }
+    return n;
+}
+
+static int load_palette(const char *name, PortRetroPalette *out) {
     static const char *const kinds[] = {".png", ".bmp", ".tga"};
     char path[1024];
     unsigned char *pixels = NULL;

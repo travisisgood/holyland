@@ -221,6 +221,11 @@ matching and the colour-band dither (its 18 patterns, its width, its gate on sma
   changes; the shader searches all of them (no lookup table).
 - Cost (RTX 4090, 1593 x 896 window, 2x widescreen, `KF4_PRESENT_TIME=1`): the presenter's 0.011 ms a picture
   without it, 0.032 with a 64-colour palette at Pixel Size 1, 0.10 with 256 colours.
+- The palette dither is ordered dither on lightness: the block's OKLab lightness moved by (threshold - 0.5) times a
+  step of the palette's (`PortRetroPalette::spread`, the median of each colour's distance to its nearest) times
+  Dither, then the nearest colour. It was Faultline's pair (the nearest and the next nearest, the mix between): in a
+  dense palette the next nearest was often on the same side (two darker colours), nothing dithered, the sky in bands;
+  the colour "the other side" picked instead was at times a far one, specks of orange in a grey sky (2026-12-03).
 - Built-in palettes (`tools/make_palettes.py` into `port/platform/retro_palettes.h`, listed before the folder's):
   Holyland 16 to 256 (k-means in OKLab over 47 pictures of 25 maps, kept in `tools/palettes/`), Balanced 16 to 256
   (a centroidal Voronoi tessellation of the sRGB gamut in OKLab: evenly spaced), and ramps made in OKLCh (Torchlight,

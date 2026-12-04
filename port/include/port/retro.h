@@ -27,7 +27,8 @@ static inline const char *port_retro_pattern_label(int pattern) {
 typedef struct {
     float rgb[PORT_RETRO_COLOURS][4];
     float lab[PORT_RETRO_COLOURS][4];
-    int count; /* 1 to 256 */
+    int count;    /* 1 to 256 */
+    float spread; /* the median of each colour's OKLab distance to its nearest: a step of the dither */
 } PortRetroPalette;
 
 /* <data>/palettes/<name>.png's opaque colours, first come first kept, up to 256 (transparent pixels are notes, not
