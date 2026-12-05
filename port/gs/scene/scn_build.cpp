@@ -442,10 +442,6 @@ public:
     bool fuse_280(const Batch &sb) {
         Draw &d = scene_.draws[fuse_.draw];
         const Material first = scene_.materials[d.material];
-        if (const char *why = not_fusable(fuse_.state, fuse_.alpha_one, sb, first)) {
-            fuse_refused_[why]++;
-            return false;
-        }
         // the sphere's record: its texture, texture function, fog, alpha test (pcr_common.h's pass mode 1, those that
         // pass) and blend (PCR_F_SHADER_BLEND: blended_over), its FBA
         const DrawState &s = sb.state;
@@ -480,8 +476,15 @@ public:
             scene_.materials.pop_back();
         }
         // (the pair before's materials again, where the same)
+        // (but not where the draw just before has that material and other buffers, viewport or scissor: the drawer
+        // takes a draw of the material before's again as its state, bindings and constants all the command buffer's,
+        // Drawer::record_draw, and would draw this one's triangles from the one before's buffers. A creature's first
+        // pass just past a full triangle buffer, its sphere pass in the next, read the buffer before at its own place:
+        // a villager thrown across the whole picture at map 004, 2026-12-05. joinable_draw keeps the same for joins)
         const LastFused &l = last_fused_;
-        if (l.valid && l.fused < scene_.materials.size() && l.sphere < scene_.materials.size() &&
+        const Draw *before = fuse_.draw > 0 ? &scene_.draws[fuse_.draw - 1] : nullptr;
+        const bool before_differs = before && before->material == l.fused && !same_bindings(*before, d);
+        if (l.valid && !before_differs && l.fused < scene_.materials.size() && l.sphere < scene_.materials.size() &&
             same_material(scene_.materials[l.sphere], sm) && same_material_unfused(scene_.materials[l.fused], fm)) {
             d.material = l.fused;
             counts_.fused_same++;
@@ -5525,6 +5528,14 @@ private:
         return &last;
     }
 
+    // Two native draws drawn from the same buffers, viewport and scissor (what joinable_draw asks of a join)
+    static bool same_bindings(const Draw &a, const Draw &b) {
+        return a.native == b.native && !a.clear && !b.clear && a.native_program == b.native_program &&
+               a.arena.get() == b.arena.get() && a.records.get() == b.records.get() &&
+               a.triangles.get() == b.triangles.get() && memcmp(&a.viewport, &b.viewport, sizeof(a.viewport)) == 0 &&
+               memcmp(&a.scissor, &b.scissor, sizeof(a.scissor)) == 0 && (a.shadow != no_shadow) == (b.shadow != no_shadow);
+    }
+
     static bool same_material(const Material &a, const Material &b) {
         if (a.program != b.program || a.pass_count != b.pass_count || a.ztest != b.ztest || a.zcompare != b.zcompare ||
             a.texels.get() != b.texels.get() || a.surface.get() != b.surface.get() ||
@@ -5792,11 +5803,11 @@ private:
     // left out, so that its time with them gone is the most drawing both passes as one could save
     const bool no_sphere_ = getenv("KF4_SCN_NO_SPHERE") && strcmp(getenv("KF4_SCN_NO_SPHERE"), "0") != 0;
     const bool sphere_census_ = getenv("KF4_SCN_SPHERE_CENSUS") && strcmp(getenv("KF4_SCN_SPHERE_CENSUS"), "0") != 0;
-    // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280); needs the scene's records. Off by
-    // default: on (2026-12-04, e012a22d) it drew whole pictures wrong now and then at 4x, creatures' triangles thrown
-    // across the screen (a villager in map 004 at 240, two game frames of 240 black or slashed; Travis saw streaks). It
-    // would save the sphere pass's settled decal depth (1.2 ms a picture there): PERFORMANCE.md, 2026-12-04
-    const bool fuse_on_ = getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") != 0;
+    // (slice 3d) program 0x280's two passes as one draw where they can be (fuse_280); needs the scene's records. On by
+    // default: with exact Z it saves the sphere pass's settled decal depth, 3.10 ms a picture two passes, 2.10 fused at a
+    // villager in map 004 at 4x (PERFORMANCE.md, 2026-12-04). (Off for a day: the pair before's materials reused for a
+    // draw of other buffers threw creatures across the picture, fuse_280's same_bindings.) KF4_SCN_FUSE_280=0: two passes
+    const bool fuse_on_ = !(getenv("KF4_SCN_FUSE_280") && strcmp(getenv("KF4_SCN_FUSE_280"), "0") == 0);
     // the first pass just drawn, whose sphere pass may come next: its state, instance, triangles, the draw it made (and
     // whether that made a material), the scene's steps and the pass then
     struct Fuse {
