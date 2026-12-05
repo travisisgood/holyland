@@ -1846,8 +1846,8 @@ const SettingRow gameplay_rows[] = {
      RowKind::choice, fall_damages, {}, get_fall_damage, set_fall_damage, nullptr, nullptr, nullptr, gameplay_on,
      nullptr},
     {"Heal at Save Points",
-     "Using a save point fills your HP and MP, as resting at a bonfire does in Dark Souls. Ailments such as poison "
-     "stay.",
+     "Using a save point fills your HP and MP and cures poison and every other ailment, as resting at a bonfire "
+     "does in Dark Souls.",
      RowKind::toggle, on_off, {}, get_heal_at_save, set_heal_at_save, nullptr, nullptr, nullptr, gameplay_on,
      nullptr},
     {"Camera Jolt on Hit", "Heavy hits jolt the camera down. Flash, rumble and knockback still apply when off.",
