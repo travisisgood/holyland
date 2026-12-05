@@ -531,8 +531,9 @@ s32 SaveCard_GetSavesState(void) {
 }
 
 /* ---- The lists' three rows over the saves ------------------------------------------------------- */
-/* The save and load lists (ui/trade.c, ui/menu_screens.c) show three rows, as on the card; on the PC they are a window
-   over the PORT_SAVE_COUNT saves, moved as the cursor goes past its top or bottom row. */
+/* The save and load lists (ui/trade.c, ui/menu_screens.c) show three rows, as on the card: a window over the
+   PORT_SAVE_COUNT saves, moved as the cursor goes past its top or bottom row. With three saves (as now) the window
+   never moves and no "Saves 1-3 of N" shows; it is kept for a count above three. */
 #define LIST_ROWS 3
 
 extern ColorBytes menu_draw_color; /* (ui/menu_draw.c: the menus' colour and alpha now) */
@@ -581,13 +582,17 @@ s32 SaveCard_PcFirst(s32 existing) {
     return 0;
 }
 
-/* What the window shows, top right of a list ("Saves 1-3 of 5"), in the menus' letters at their alpha */
+/* What the window shows, top right of a list ("Saves 1-3 of 5"), in the menus' letters at their alpha; nothing
+   when every save fits the rows */
 void SaveCard_PcDrawWindow(void) {
     char ascii[32];
     u16 text[32];
     GsPackedWord pen;
     s32 i;
 
+    if (PORT_SAVE_COUNT <= LIST_ROWS) {
+        return;
+    }
     snprintf(ascii, sizeof(ascii), "Saves %d-%d of %d", (int)window + 1, (int)window + LIST_ROWS, PORT_SAVE_COUNT);
     for (i = 0; ascii[i] != '\0'; i++) {
         text[i] = (u16)(0x0800 | (ascii[i] - 0x20));

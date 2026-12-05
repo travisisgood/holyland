@@ -2793,7 +2793,7 @@ index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f83
 +
 +#endif
 diff --git a/src/game/ui/menu_screens.c b/src/game/ui/menu_screens.c
-index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..43b503e3c47203d1b23c3b8c7bed8e66341d989c 100644
+index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf892328124d120a0 100644
 --- a/src/game/ui/menu_screens.c
 +++ b/src/game/ui/menu_screens.c
 @@ -4,6 +4,7 @@
@@ -4874,7 +4874,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..43b503e3c47203d1b23c3b8c7bed8e66
 -                        }
 -                    }
 -                    if (i != 2) {
-+                case -1: /* PC: to the next save there is of the five, the rows' window following */
++                case -1: /* PC: to the next save there is, the rows' window following */
 +                    i = SaveCard_PcSave(card_screen_state.selected_save);
 +                    card_screen_state.selected_save = SaveCard_PcStep(card_screen_state.selected_save, 1, 1);
 +                    if (SaveCard_PcSave(card_screen_state.selected_save) != i) {
@@ -6501,7 +6501,7 @@ index 2d93d8ffe6c19858a638f7e6f0beb307be469ea1..7400ae19d92c395476508326a8d6dfab
  
  /* Whether the player has any item other than the keys and the "none" items (the main menu's item screen). */
 diff --git a/src/game/ui/trade.c b/src/game/ui/trade.c
-index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..623808594772833d5f0d7e320171d409ec07db63 100644
+index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee132beded 100644
 --- a/src/game/ui/trade.c
 +++ b/src/game/ui/trade.c
 @@ -17,6 +17,10 @@
@@ -8493,7 +8493,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..623808594772833d5f0d7e320171d409
 -                            break;
 -                        }
 -                    }
-+                case -1: /* PC: to the next of the five saves, the rows' window following */
++                case -1: /* PC: to the next save, the rows' window following */
 +                    Sound_PlayMenu(1);
 +                    save_screen_state.selected_save = SaveCard_PcStep(save_screen_state.selected_save, 1, 0);
 +                    save_screen_state.free_clusters = 0; /* (the rows read again) */
