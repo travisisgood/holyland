@@ -114,6 +114,40 @@ static void test_active_only_while_stepping(void) {
     CHECK(!port_menu_pointer_active());
 }
 
+/* A screen that draws its lines before it reads its buttons (the save point's save list) reports the cursor a
+   frame late: the press of one frame moves the cursor in the next, which still shows the old place. The pointer
+   must not press again before its step shows, or it carries the cursor past the line and back for good. */
+static void test_late_cursor_settles(void) {
+    MenuPointerMove move;
+    int cursor = 0;  /* where the screen's cursor is */
+    int pressed = 0; /* the step pressed last frame, read by the screen this frame */
+    int frames;
+    int turns = 0;
+    int last_step = 0;
+    int passed = 0;
+
+    frame(cursor);
+    mouse_at(100, 40 + 24 * 1 + 5, 1, 0); /* onto line 1 */
+    for (frames = 0; frames < 40; frames++) {
+        int shown = cursor; /* drawn before the buttons are read */
+
+        move = frame(shown);
+        cursor += pressed;
+        pressed = move.step;
+        if (move.step != 0 && last_step != 0 && move.step != last_step) {
+            turns++;
+        }
+        if (move.step != 0) {
+            last_step = move.step;
+        }
+        passed += cursor > 1;
+        mouse_at(100, 40 + 24 * 1 + 5 + (frames & 1), 1, 0); /* and moved a little, a pixel each frame */
+    }
+    CHECK(cursor == 1);
+    CHECK(passed == 0);
+    CHECK(turns == 0);
+}
+
 int main(void) {
     test_hover_steps_to_line();
     test_still_mouse_leaves_keys_alone();
@@ -121,6 +155,7 @@ int main(void) {
     test_click_on_nothing();
     test_unreachable_line_given_up();
     test_active_only_while_stepping();
+    test_late_cursor_settles();
     if (failures != 0) {
         fprintf(stderr, "menu_pointer_test: %d failed\n", failures);
         return EXIT_FAILURE;
