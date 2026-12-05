@@ -112,6 +112,8 @@ typedef struct {
                               (port_stamina_recovery; 100) */
     int item_categories;   /* the menu's Item line lists categories first (port_item_categories; off by default) */
     int detailed_notices;  /* notices say what changed (port_detailed_notices; off by default) */
+    int xp_bar;            /* the HUD's experience bar at the bottom right (port_xp_bar; off by default) */
+    int weapon_bar;        /* the HUD's weapon level bar at the bottom right (port_weapon_bar; off by default) */
     int attack_tracking;   /* an enemy's attack turns at you this much faster before it strikes, in hundredths, or
                               PORT_ATTACK_TRACKING_AUTO (port_attack_tracking_scale; 100, the PS2's, by default) */
     int sidestep_room;     /* the percent of the PS2's room to sidestep an enemy's attack that its wind-up's turning

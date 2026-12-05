@@ -1256,6 +1256,20 @@ void set_detailed_notices(int on) {
     port_settings.detailed_notices = port_options.detailed_notices = on;
     changed();
 }
+int get_xp_bar() {
+    return port_options.xp_bar != 0;
+}
+void set_xp_bar(int on) {
+    port_settings.xp_bar = port_options.xp_bar = on;
+    changed();
+}
+int get_weapon_bar() {
+    return port_options.weapon_bar != 0;
+}
+void set_weapon_bar(int on) {
+    port_settings.weapon_bar = port_options.weapon_bar = on;
+    changed();
+}
 int get_instant_smith() {
     return (gameplay_on() ? port_options.instant_smith : port_settings.instant_smith) != 0;
 }
@@ -1883,6 +1897,12 @@ const SettingRow interface_rows[] = {
      "chosen category's items.", RowKind::toggle, on_off, {}, get_item_categories, set_item_categories},
     {"Mark Equipped Items", "Shops and the blacksmith show (E) after the items you have equipped.", RowKind::toggle,
      on_off, {}, get_equipped_mark, set_equipped_mark},
+    {"HUD", "", RowKind::heading},
+    {"Experience Bar", "A bar at the bottom right of the screen: your level, and how much of the experience to the "
+     "next one you have.", RowKind::toggle, on_off, {}, get_xp_bar, set_xp_bar},
+    {"Weapon Level Bar", "A bar at the bottom right of the screen: the level of the weapon in your hand, and how far "
+     "its use has brought it toward the next. A weapon goes up a level after 180 and 480 uses.", RowKind::toggle,
+     on_off, {}, get_weapon_bar, set_weapon_bar},
     {"Map", "", RowKind::heading},
     {"Automap",
      "A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while "

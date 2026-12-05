@@ -25,6 +25,7 @@
        "mods":     {"game_speed": 1, "door_speed": 1, "myus_necklace": false, "no_hit_jolt": false, "auto_loot_gold": false,
                     "move_speed": 100, "run_cost": 100, "fall_damage": 100, "heal_at_save": true, "high_contrast_menus": false, "stamina_recovery": 100,
                     "equipped_mark": false, "item_categories": false, "detailed_notices": false, "instant_smith": false,
+                    "xp_bar": false, "weapon_bar": false,
                     "attack_tracking": 100, "sidestep_room": 100, "gameplay_changes": true},
        "overlay":  {"pause_when_open": false, "show_fps": false, "scale": 1.0, "save_slot": 0, "quick_slot": 0,
                     "cheats_shown": false, "setup_version": 1}
@@ -123,6 +124,8 @@ PortSettings port_settings = {
     .equipped_mark = 0,
     .item_categories = 0,
     .detailed_notices = 0,
+    .xp_bar = 0,
+    .weapon_bar = 0,
     .instant_smith = 0,
     .gameplay_changes = 1, /* (each change is off by itself) */
     .attack_tracking = 100, /* (the PS2's) */
@@ -267,6 +270,14 @@ int port_item_categories(void) {
 /* (the notices: src/game/ui/message.c, via port/host.h) */
 int port_detailed_notices(void) {
     return port_options.detailed_notices != 0;
+}
+
+/* (the HUD's progress bars: game/progress_bars.c, via port/host.h) */
+int port_xp_bar(void) {
+    return port_options.xp_bar != 0;
+}
+int port_weapon_bar(void) {
+    return port_options.weapon_bar != 0;
 }
 
 /* (the smith's screens: game/ui/trade.c, via port/host.h) */
@@ -806,6 +817,8 @@ void port_settings_load(void) {
         s->item_categories);
     s->detailed_notices = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "detailed_notices",
         s->detailed_notices);
+    s->xp_bar = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "xp_bar", s->xp_bar);
+    s->weapon_bar = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "weapon_bar", s->weapon_bar);
     s->instant_smith = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "instant_smith", s->instant_smith);
     s->gameplay_changes = read_bool(cJSON_GetObjectItemCaseSensitive(document, "mods"), "gameplay_changes",
         s->gameplay_changes);
@@ -895,6 +908,8 @@ void port_settings_load(void) {
     port_options.stamina_recovery = s->stamina_recovery;
     port_options.item_categories = s->item_categories; /* (no command-line switch) */
     port_options.detailed_notices = s->detailed_notices; /* (no command-line switch) */
+    port_options.xp_bar = s->xp_bar;                     /* (the same) */
+    port_options.weapon_bar = s->weapon_bar;
     port_options.instant_smith = s->instant_smith;
     port_options.attack_tracking = s->attack_tracking; /* (no command-line switch) */
     port_options.sidestep_room = s->sidestep_room; /* (the same) */
@@ -1146,6 +1161,8 @@ void port_settings_save(void) {
     put(section("mods"), "equipped_mark", cJSON_CreateBool(s->equipped_mark));
     put(section("mods"), "item_categories", cJSON_CreateBool(s->item_categories));
     put(section("mods"), "detailed_notices", cJSON_CreateBool(s->detailed_notices));
+    put(section("mods"), "xp_bar", cJSON_CreateBool(s->xp_bar));
+    put(section("mods"), "weapon_bar", cJSON_CreateBool(s->weapon_bar));
     put(section("mods"), "instant_smith", cJSON_CreateBool(s->instant_smith));
     put(section("mods"), "attack_tracking", cJSON_CreateNumber(s->attack_tracking));
     port_mods_settings_write(section("mod_list")); /* the Mods page's choices (port/include/port/mods.h) */

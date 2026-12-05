@@ -693,6 +693,8 @@ add_library(game_host OBJECT game/automap.c game/automap_guide.c game/automap_sc
 target_sources(game_data PRIVATE game/hud_packet.c)
 # the extended stats mod (port/include/port/stats.h, docs/port/EXTENDED_STATS.md)
 target_sources(game_data PRIVATE game/stats.c game/stats_bar.c)
+# the HUD's experience and weapon level bars (port_xp_bar, port_weapon_bar)
+target_sources(game_data PRIVATE game/progress_bars.c)
 target_sources(kf4_port PRIVATE port/overlay/stats_mod.c)
 if(TARGET imgui)
     target_sources(kf4_port PRIVATE port/overlay/stats_panel.cpp port/overlay/stats_menus.cpp
