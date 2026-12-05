@@ -645,6 +645,46 @@ static void apply_text(void) {
     apply_names("param/magic.prm", SPELL_RECORD, SPELL_NAME_WORDS, spells, SPELL_COUNT);
 }
 
+/* The disc's own misspellings, put right in font.txc as it stands after the mods (a mod's own text has none of
+   them, so it is left as it is). Each pair is the same length, so the table's offsets stay. */
+static const char *const disc_fixes[][2] = {
+    {"then nothing.", "than nothing."}, /* the Wooden Shield's (message 722: "better", a new line, "then") */
+};
+
+static void fix_disc_text(void) {
+    uint32_t size;
+    unsigned char *data;
+    int fixed = 0;
+
+    if ((data = read_member("font.txc", &size)) == NULL) {
+        return;
+    }
+    for (size_t f = 0; f < sizeof(disc_fixes) / sizeof(disc_fixes[0]); f++) {
+        uint16_t wrong[64], right[64];
+        int n = mods_encode_text(disc_fixes[f][0], wrong, 64, NULL);
+        unsigned char from[128], to[128];
+
+        if (mods_encode_text(disc_fixes[f][1], right, 64, NULL) != n) {
+            continue;
+        }
+        for (int i = 0; i < n; i++) {
+            from[i * 2] = (unsigned char)wrong[i], from[i * 2 + 1] = (unsigned char)(wrong[i] >> 8);
+            to[i * 2] = (unsigned char)right[i], to[i * 2 + 1] = (unsigned char)(right[i] >> 8);
+        }
+        for (uint32_t at = 0; at + (uint32_t)n * 2 <= size; at += 2) {
+            if (memcmp(data + at, from, (size_t)n * 2) == 0) {
+                memcpy(data + at, to, (size_t)n * 2);
+                fixed++;
+            }
+        }
+    }
+    if (fixed) {
+        port_disc_replace_member("font.txc", data, size);
+    }
+    fprintf(stderr, "[mods] %d misspellings in the disc's text put right\n", fixed);
+    free(data);
+}
+
 static char *mod_folders[64]; /* the mods applied, in order (port_mods_find) */
 static int mod_folder_count;
 
@@ -1055,6 +1095,6 @@ void port_mods_open(const char *folder) {
     }
     if (text_found) {
         apply_text();
-    }
+    }    fix_disc_text();
 }
 #endif
