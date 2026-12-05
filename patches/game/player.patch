@@ -1955,7 +1955,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2a71f2329 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..4a5506277bce30a8e5cff4df13ba62234259bea8 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -8,9 +8,23 @@
@@ -1992,7 +1992,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  extern int current_map_slot;
  extern u32 frame_counter;
  extern int sacrificial_mask_cooldown;              /* frames until the item 0x32 may launch its effect again */
-@@ -52,11 +67,81 @@ extern u16 step_right_button;              /* step right */
+@@ -52,11 +67,170 @@ extern u16 step_right_button;              /* step right */
  extern u16 step_left_button;              /* step left */
  extern u16 look_down_button;              /* look down */
  extern u16 look_up_button;              /* look up */
@@ -2051,10 +2051,99 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
 +    return on;
 +}
 +
++/* PC: the last frames' movement stages (Player_TraceStage), kept for Player_CatchOutOfWorld's report: where each
++   stage left him, so that a fall out of the world says which of them carried him off the floor */
++#define MOVE_LOG_FRAMES 12
++#define MOVE_LOG_STAGES 8
++static struct {
++    u64 vblank;
++    s32 count;
++    const char *stage[MOVE_LOG_STAGES];
++    f32 at[MOVE_LOG_STAGES][3];
++    u64 bits;
++} move_log[MOVE_LOG_FRAMES];
++static s32 move_log_next;
++
 +static void Player_TraceStage(const char *stage) {
++    s32 frame = (move_log_next + MOVE_LOG_FRAMES - 1) % MOVE_LOG_FRAMES;
++
++    if (move_log[frame].count < MOVE_LOG_STAGES) {
++        s32 n = move_log[frame].count++;
++
++        move_log[frame].stage[n] = stage;
++        move_log[frame].at[n][0] = player_state.position.x;
++        move_log[frame].at[n][1] = player_state.position.y;
++        move_log[frame].at[n][2] = player_state.position.z;
++    }
 +    if (player_trace_on()) {
 +        printf("PS %s %.1f %.1f %.1f\n", stage, player_state.position.x, player_state.position.y, player_state.position.z);
 +    }
++}
++
++/* (a frame's log begun: Player_Move's start) */
++static void Player_LogFrame(void) {
++    s32 frame = move_log_next;
++
++    move_log_next = (move_log_next + 1) % MOVE_LOG_FRAMES;
++    move_log[frame].vblank = port_vblank_count();
++    move_log[frame].count = 0;
++    move_log[frame].bits = player_previous.status_bits;
++    Player_TraceStage("start");
++}
++
++/* PC: Gameplay Changes: a safety net under the jump and its guards. When he is in the air with nothing at all of the
++   records' collision under him (no floor, water or hazard: out of the world) he is put back where he last stood on
++   a floor of the same map, and the frames before are written to the log (2026-12-05: Travis fell out of the world
++   on map 062's curly stairs, sprinting in fresh, and once down a shaft; neither came again from a quick save) */
++int Player_AnythingBelow(f32 x, f32 y, f32 z, s32 around);
++#define OUT_OF_WORLD_DROP 300.0f /* fallen this far below where he last stood (y grows downward) */
++static Vector4 last_ground;
++static s32 last_ground_tag = -1;
++
++static void Player_CatchOutOfWorld(void) {
++    s32 tag = map_slots[current_map_slot].tag;
++    s32 i;
++    s32 n;
++
++    if (!port_gameplay_changes() || player_state.death_timer != 0 || ((s32)(player_state.status_bits >> 36) & 1)) {
++        return;
++    }
++    if (!((s32)(player_state.status_bits >> 34) & 1) || player_state.floor_map_object != 0) {
++        if (player_state.floor_map_object == 0) {
++            Vector_Copy(&last_ground, &player_state.position);
++            last_ground_tag = tag;
++        }
++        return;
++    }
++    /* (well below where he last stood, not a jump onto a map object, which this does not look for) */
++    if (last_ground_tag != tag || player_state.position.y - last_ground.y < OUT_OF_WORLD_DROP ||
++        Player_AnythingBelow(player_state.position.x, player_state.position.y, player_state.position.z, TRUE)) {
++        return;
++    }
++    printf("[pc] out of the world at map %02X %.1f %.1f %.1f (fall %.2f): put back at %.1f %.1f %.1f; the frames before:\n",
++           tag, player_state.position.x, player_state.position.y, player_state.position.z, player_state.fall_speed,
++           last_ground.x, last_ground.y, last_ground.z);
++    for (i = 0; i < MOVE_LOG_FRAMES; i++) {
++        s32 frame = (move_log_next + i) % MOVE_LOG_FRAMES;
++
++        if (move_log[frame].count == 0) {
++            continue;
++        }
++        printf("[pc]   %llu b33=%d b34=%d b35=%d b36=%d:", (unsigned long long)move_log[frame].vblank,
++               (int)((move_log[frame].bits >> 33) & 1), (int)((move_log[frame].bits >> 34) & 1),
++               (int)((move_log[frame].bits >> 35) & 1), (int)((move_log[frame].bits >> 36) & 1));
++        for (n = 0; n < move_log[frame].count; n++) {
++            printf(" %s %.1f,%.1f,%.1f", move_log[frame].stage[n], move_log[frame].at[n][0], move_log[frame].at[n][1],
++                   move_log[frame].at[n][2]);
++        }
++        printf("\n");
++    }
++    fflush(stdout);
++    Vector_Copy(&player_state.position, &last_ground);
++    Vector_Copy(&player_previous.position, &last_ground);
++    player_state.fall_speed = 0.0f;
++    player_state.walk_speed = 0.0f;
++    player_state.strafe_speed = 0.0f;
 +}
 +
 +static void Player_TraceFrame(void) {
@@ -2074,7 +2163,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  
  /* The player's movement tables, tint colours, weapon tip and held item handlers (this file's scratch). */
  /* 0x413DE0 the top speed of each row of the movement tables (see movement_row) */
-@@ -86,9 +171,6 @@ void (*item_step_handlers[8])(u16, u16) = {
+@@ -86,9 +260,6 @@ void (*item_step_handlers[8])(u16, u16) = {
      (void (*)(u16, u16))Player_HolsterWeapon, 0, 0, 0,
  };
  
@@ -2084,7 +2173,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  int Sound_PlayFootstep(int);
  int Sound_PlayCommon(int);
  int Attack_LaunchMagicEffect(u16, void *, void *, void *, void *);
-@@ -114,8 +196,7 @@ void Attack_WearWeapon(int, int);
+@@ -114,8 +285,7 @@ void Attack_WearWeapon(int, int);
  void Attack_WearWornItem(int idx, int amount);
  
  extern u8 spell_levels[6][5];
@@ -2094,7 +2183,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  extern LevelRecord weapon_level_records[70];
  extern LevelDef item_name_defs[0x17C];
  
-@@ -253,6 +334,17 @@ void Player_Update(void) {
+@@ -253,6 +423,17 @@ void Player_Update(void) {
      }
      held = pad_state[0];
      pressed = pad_state[1];
@@ -2112,7 +2201,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      player_previous = player_state;
  
      PLAYER_STATUS(&player_state)->bit35 = FALSE;
-@@ -378,8 +470,15 @@ void Player_Update(void) {
+@@ -378,8 +559,15 @@ void Player_Update(void) {
      }
      if (game_status.player_control != 0 && !(game_status.update_hold_flags & 1)) {
          Player_Move(held, pressed);
@@ -2130,7 +2219,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
          Player_UpdateBreath();
          Player_UpdateAilmentImmunity();
          Player_UpdateDying();
-@@ -515,7 +614,7 @@ void Player_Update(void) {
+@@ -515,7 +703,7 @@ void Player_Update(void) {
      game_status.movement_input_enabled = 1;
  }
  
@@ -2139,7 +2228,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  
  /* Draws the colours that lie over the screen (PlayerScreenTint). */
  void Player_DrawScreenTints(void) {
-@@ -784,7 +883,7 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
+@@ -784,7 +972,7 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
              player_state.magic1_motion_reached = 0;
              player_state.magic2_motion_reached = 0;
              player_state.item_action_step = 1;
@@ -2148,7 +2237,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
              swing_magic_frames = 0;
              player_state.power_gauge = 0;
              player_state.magic1_asked = 0;
-@@ -890,11 +989,10 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
+@@ -890,11 +1078,10 @@ void Player_SwingWeapon(u16 held, u16 pressed) {
      }
  }
  
@@ -2161,7 +2250,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  }
  
  /* Handler of an item that shoots: on the button, starts the motion and launches the item's shot. */
-@@ -921,7 +1019,7 @@ void Player_FireProjectile(u16 held, u16 pressed) {
+@@ -921,7 +1108,7 @@ void Player_FireProjectile(u16 held, u16 pressed) {
      }
  }
  
@@ -2170,7 +2259,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  static u8 D_0057A348[8] __attribute__((section(".bss")));  /* 0x57A348 the eight bytes before the requests */
  static Unk1B1470Request bow_shot_requests[32];                     /* 0x57A350 the bow's requests, one per shot */
  
-@@ -1019,11 +1117,12 @@ void Player_HolsterWeapon(void) {
+@@ -1019,11 +1206,12 @@ void Player_HolsterWeapon(void) {
      ModelMotion_Step(WEAPON_MODEL);
      if (MODEL_CHANNEL(WEAPON_MODEL)->blend_left == 0) {
          Effect_FreePlayerWeaponKinds();
@@ -2185,7 +2274,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  
  int Player_CanFireAtAim(void) {
      float vec[4];
-@@ -1039,8 +1138,6 @@ int Player_CanFireAtAim(void) {
+@@ -1039,8 +1227,6 @@ int Player_CanFireAtAim(void) {
      return result;
  }
  
@@ -2194,7 +2283,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  
  void Player_UpdateWeaponAim(void) {
      float vec[4];
-@@ -1060,25 +1157,53 @@ extern f32 identity_matrix[16];
+@@ -1060,25 +1246,53 @@ extern f32 identity_matrix[16];
  
  /* the pad bits of each control */
  
@@ -2255,7 +2344,15 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  /* Moves the player for one frame: the pad bits in `buttons` turn, look and walk; then gravity,
     collision in steps of 25 units, landing, and the push of the floor. */
  void Player_Move(u16 buttons, u16 unused_pressed) {
-@@ -1167,6 +1292,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1111,6 +1325,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+     memset(&delta, 0, sizeof(delta));
+     memset(&turn, 0, sizeof(turn));
+     memset(&step, 0, sizeof(step));
++    Player_LogFrame(); /* PC: Player_CatchOutOfWorld's report */
+ 
+     platform = (MapObject *)player_previous.floor_map_object;
+     if (platform != NULL && (platform->state_flags & MAP_OBJECT_IN_USE) && (MAP_OBJECT_DEF_FLAGS(platform->definition) & MAP_OBJECT_DEF_CARRIES)) {
+@@ -1167,6 +1382,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      if ((s32)(player_state.status_bits >> 35) & 1) {
          top_speed *= 1.6f;
      }
@@ -2269,7 +2366,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      if ((s32)(player_state.status_bits >> 36) & 1) {
          buttons &= look_down_button | look_up_button;
      }
-@@ -1348,13 +1480,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1348,13 +1570,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2324,7 +2421,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      } else {
          player_state.fall_speed = 0.0f;
      }
-@@ -1365,6 +1538,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1365,6 +1628,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          delta.x *= 0.5f;
          delta.y *= 0.5f;
      }
@@ -2346,7 +2443,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      player_state.rotation.y = Angle_Wrap(player_state.rotation.y + delta.y);
      player_state.rotation.x += delta.x;
      if (player_state.rotation.x > 1.012291f) {
-@@ -1405,10 +1593,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1405,10 +1683,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  Vector_Add(&player_state, &player_state, &delta);
              }
          }
@@ -2364,7 +2461,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
              if (player_state.floor_material == 6 && player_state.floor_map_object != 0 && ((MapObject *)player_state.floor_map_object)->definition->kind == 12) {
                  Player_FindFloorMaterial();
              }
-@@ -1421,11 +1616,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1421,11 +1706,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                              Sound_PlayMap(0x38);
                          }
                      }
@@ -2379,16 +2476,18 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
                              if (player_state.landing_dip_depth > 150.0f) {
                                  player_state.landing_dip_depth = 150.0f;
                              }
-@@ -1440,6 +1635,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1440,6 +1725,10 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  player_state.airborne_start_y = player_previous.position.y;
              }
          }
 +        /* PC: and once more after the pushes of the map objects, the floor's search done */
 +        Player_GuardMove(player_state.floor_map_object == 0, TRUE);
++        Player_TraceStage("guard after");
++        Player_CatchOutOfWorld();
          if (player_state.map_index == 0xFFFF) {
              player_state.map_index = 0;
              player_state.record_flag_block = 0;
-@@ -1447,7 +1644,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1447,7 +1736,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      }
  
      if ((s32)(player_state.status_bits >> 37) & 1) {
@@ -2397,7 +2496,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
          if (player_state.landing_dip_frame++ >= player_state.landing_dip_frames) {
              player_state.status_bits &= ~PLAYER_FLAG_37;
              player_state.landing_dip_offset = 0.0f;
-@@ -1500,7 +1697,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1500,7 +1789,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2407,7 +2506,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -1509,7 +1707,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1509,7 +1799,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
  
  /* What the ground under the player does to him: death, poison (by chance or at once), damage, or experience. */
  void Player_ApplyGroundEffects(void) {
@@ -2416,7 +2515,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,10 +1773,11 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,10 +1865,11 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -2429,7 +2528,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      if (amount > 0) {
          Player_TakeDamage(amount);
          if (player_state.equipment[EQUIP_BOOT] != ITEM_WORN_INDEX(ITEM_ABSORPTION_BOOTS)) {
-@@ -1608,7 +1807,7 @@ void Player_StopWalking(void) {
+@@ -1608,7 +1899,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -2438,7 +2537,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1822,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1914,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -2447,7 +2546,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1830,7 +2029,7 @@ void Player_UpdateStatus(void) {
+@@ -1830,7 +2121,7 @@ void Player_UpdateStatus(void) {
  
      if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -2456,7 +2555,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
              if (player_state.power_gauge < 0) {
                  player_state.power_gauge = 0;
              }
-@@ -1842,7 +2041,7 @@ void Player_UpdateStatus(void) {
+@@ -1842,7 +2133,7 @@ void Player_UpdateStatus(void) {
                      if (rate < 20) {
                          rate = 20;
                      }
@@ -2465,7 +2564,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
                      if (player_state.power_gauge > GAUGE_FULL) {
                          player_state.power_gauge = GAUGE_FULL;
                      }
-@@ -1854,6 +2053,10 @@ void Player_UpdateStatus(void) {
+@@ -1854,6 +2145,10 @@ void Player_UpdateStatus(void) {
          } else {
              player_state.power_gauge = 0;
          }
@@ -2476,7 +2575,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..2d209156cdd06ee312bf5406f021c8e2
      }
      if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
-@@ -1887,6 +2090,12 @@ void Player_UpdateStatus(void) {
+@@ -1887,6 +2182,12 @@ void Player_UpdateStatus(void) {
      }
      if ((u16)player_state.timed_flags[5] != 0) {
          player_state.magic_gauge = 0;
