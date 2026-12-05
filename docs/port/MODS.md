@@ -161,6 +161,13 @@ quick saves and the game's saves hold no text and don't depend on mods.
 
 Tests: `mods_test` (tests/mods_test.c).
 
+**The disc's own slips.** After the mods, `fix_disc_text` (port/platform/mods.c) puts right the US disc's
+misspellings and grammar slips in `font.txc` (item, spell and gravestone text: "better then nothing", "Exceptional
+crafted", "projectil", ...) and five item names in `param/item_nam.prm` ("Crystaline Blade", "Scared Plate",
+"Lucky Pendent", ...). Each wrong text is matched as the game's codes, so a mod that replaces the message has its
+own words and is left as it is. The log says how many: `[mods] the disc's text put right: 28 slips in the
+messages, 5 item names`.
+
 ## Finer sign pictures
 
 The signs, gravestones and inscriptions the player examines are pictures, `msg/mNNNN.tm2` (512 x 256, 4 or

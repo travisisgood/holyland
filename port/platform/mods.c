@@ -645,43 +645,159 @@ static void apply_text(void) {
     apply_names("param/magic.prm", SPELL_RECORD, SPELL_NAME_WORDS, spells, SPELL_COUNT);
 }
 
-/* The disc's own misspellings, put right in font.txc as it stands after the mods (a mod's own text has none of
-   them, so it is left as it is). Each pair is the same length, so the table's offsets stay. */
-static const char *const disc_fixes[][2] = {
-    {"then nothing.", "than nothing."}, /* the Wooden Shield's (message 722: "better", a new line, "then") */
+/* The disc's own misspellings and slips, put right in font.txc and item_nam.prm as they stand after the mods (a
+   mod's own text has none of them, so it is left as it is). Each wrong text was checked to occur where it is meant
+   to, and only there, in the US disc: the count beside it; "\n" is one of the game's line breaks. A
+   message is read from its start, and at each place the first fix that matches is taken. */
+static const struct {
+    const char *wrong, *right;
+} disc_fixes[] = {
+    {"Excreted form offers\ngreater healing then Herbs", "Extracted form offers\ngreater healing than Herbs"}, /* 1 */
+    {"drawn by the Widda's.", "drawn by the Widdas."},                                                         /* 1 */
+    {"the one\nwho holds it", "the one\nwho holds it."},                                                       /* 1 */
+    {"foreign\nLand that has a sharp\nBlade", "foreign\nland that has a sharp\nblade"},                      /* 1 */
+    {"better\nthen nothing.", "better\nthan nothing."},                                                        /* 1 */
+    {"dispels the dark", "dispel the dark"},                                                                   /* 1 */
+    {"commonly wore by", "commonly worn by"},                                                                  /* 1 */
+    /* (the Crusader Plate's, which calls it a helmet: before the next, which would take its first words) */
+    {"Exceptional crafted\nhelmet exclusively for\ncrusaders.", "Exceptionally crafted\narmor exclusively for\ncrusaders."}, /* 1 */
+    {"Exceptional crafted", "Exceptionally crafted"},                                                          /* 4 */
+    {"animal sewed onto wood", "animal sewn onto wood"},                                                       /* 1 */
+    {"These Magical gloves\nwhen worn, reduce the\nweight of weapon.",
+     "These magical gloves,\nwhen worn, reduce the\nweight of weapons."}, /* 1 */
+    {"but increases attack", "but increase attack"},                    /* 1 */
+    {"boots that\nsmells a little odd", "boots that\nsmell a little odd"}, /* 1 */
+    {"Tempered-Iron", "Tempered-iron"},                                 /* 1 */
+    {"Magical Talisman", "Magical talisman"},                            /* 1 */
+    {"like a wall,burning", "like a wall, burning"},                    /* 1 */
+    {"heat\nthat burns enemies", "heat\nthat burn enemies"},            /* 2 */
+    {"Severe flames that burns", "Severe flames that burn"},            /* 1 */
+    {"in a explosive", "in an explosive"},                              /* 1 */
+    {"damage body", "damaged body"},                                    /* 2 */
+    {"slowing enemies attacks", "slowing enemies' attacks"},            /* 1 */
+    {"projectil\nweapons", "projectile\nweapons"},                      /* 1 */
+    {"to fire; Also water", "to fire; also water"},                     /* 1 */
+    {"The Great healer rest here", "The great healer rests here"},      /* 1 */
 };
 
-static void fix_disc_text(void) {
+/* item names, whole */
+static const struct {
+    const char *wrong, *right;
+} disc_name_fixes[] = {
+    {"Zastari's  Map", "Zastari's Map"},
+    {"Crystaline Blade", "Crystalline Blade"},
+    {"Cavalier helm", "Cavalier Helm"},
+    {"Scared Plate", "Sacred Plate"},
+    {"Lucky Pendent", "Lucky Pendant"},
+};
+
+#define FIX_CODES 64
+
+static int fix_names(void) {
     uint32_t size;
-    unsigned char *data;
+    unsigned char *data = read_member("param/item_nam.prm", &size);
     int fixed = 0;
 
-    if ((data = read_member("font.txc", &size)) == NULL) {
-        return;
+    if (data == NULL) {
+        return 0;
     }
-    for (size_t f = 0; f < sizeof(disc_fixes) / sizeof(disc_fixes[0]); f++) {
-        uint16_t wrong[64], right[64];
-        int n = mods_encode_text(disc_fixes[f][0], wrong, 64, NULL);
-        unsigned char from[128], to[128];
+    for (size_t f = 0; f < sizeof(disc_name_fixes) / sizeof(disc_name_fixes[0]); f++) {
+        uint16_t wrong[FIX_CODES];
+        int n = mods_encode_text(disc_name_fixes[f].wrong, wrong, FIX_CODES, NULL);
 
-        if (mods_encode_text(disc_fixes[f][1], right, 64, NULL) != n) {
-            continue;
-        }
-        for (int i = 0; i < n; i++) {
-            from[i * 2] = (unsigned char)wrong[i], from[i * 2 + 1] = (unsigned char)(wrong[i] >> 8);
-            to[i * 2] = (unsigned char)right[i], to[i * 2 + 1] = (unsigned char)(right[i] >> 8);
-        }
-        for (uint32_t at = 0; at + (uint32_t)n * 2 <= size; at += 2) {
-            if (memcmp(data + at, from, (size_t)n * 2) == 0) {
-                memcpy(data + at, to, (size_t)n * 2);
-                fixed++;
+        for (size_t r = 0; (r + 1) * ITEM_RECORD <= size; r++) {
+            const unsigned char *p = data + r * ITEM_RECORD;
+            int i;
+
+            for (i = 0; i < n && (p[i * 2] | (p[i * 2 + 1] << 8)) == wrong[i]; i++) {
+            }
+            if (i == n && (p[n * 2] | (p[n * 2 + 1] << 8)) == CODE_END) {
+                char *names[ITEM_COUNT] = {0};
+
+                if (r < ITEM_COUNT) {
+                    names[r] = (char *)disc_name_fixes[f].right;
+                    mods_put_names(data, size, ITEM_RECORD, ITEM_NAME_WORDS, names, ITEM_COUNT, NULL);
+                    fixed++;
+                }
             }
         }
     }
     if (fixed) {
-        port_disc_replace_member("font.txc", data, size);
+        port_disc_replace_member("param/item_nam.prm", data, size);
     }
-    fprintf(stderr, "[mods] %d misspellings in the disc's text put right\n", fixed);
+    free(data);
+    return fixed;
+}
+
+static void fix_disc_text(void) {
+    uint16_t wrong[sizeof(disc_fixes) / sizeof(disc_fixes[0])][FIX_CODES];
+    uint16_t right[sizeof(disc_fixes) / sizeof(disc_fixes[0])][FIX_CODES];
+    int wrong_n[sizeof(disc_fixes) / sizeof(disc_fixes[0])], right_n[sizeof(disc_fixes) / sizeof(disc_fixes[0])];
+    const size_t fix_count = sizeof(disc_fixes) / sizeof(disc_fixes[0]);
+    size_t table = MESSAGE_TABLE_WORDS * 4, used = table, room;
+    uint32_t size;
+    unsigned char *data, *out;
+    int fixed = 0, names;
+
+    names = fix_names();
+    if ((data = read_member("font.txc", &size)) == NULL || size < table || get32(data) != MESSAGE_TABLE_WORDS) {
+        free(data);
+        fprintf(stderr, "[mods] %d item names put right; font.txc is not a message table\n", names);
+        return;
+    }
+    for (size_t f = 0; f < fix_count; f++) {
+        wrong_n[f] = mods_encode_text(disc_fixes[f].wrong, wrong[f], FIX_CODES, NULL);
+        right_n[f] = mods_encode_text(disc_fixes[f].right, right[f], FIX_CODES, NULL);
+    }
+    room = size + 4096; /* (each fix grows its message by at most a few codes) */
+    out = calloc(1, room);
+    if (out == NULL) {
+        free(data);
+        return;
+    }
+    put32(out, MESSAGE_TABLE_WORDS);
+    for (int w = 1; w < MESSAGE_TABLE_WORDS; w++) {
+        uint32_t at = get32(data + w * 4);
+        uint16_t *codes = (uint16_t *)(out + used); /* (2-aligned: used stays even) */
+        size_t max = (room - used) / 2 - 1;
+        size_t n = 0;
+
+        if (at == 0 || at + 1 >= size) {
+            continue;
+        }
+        while (at + 1 < size && (data[at] | (data[at + 1] << 8)) != CODE_END && n < max) {
+            size_t f;
+
+            for (f = 0; f < fix_count; f++) {
+                int k;
+
+                for (k = 0; k < wrong_n[f] && at + (size_t)k * 2 + 1 < size &&
+                            (data[at + k * 2] | (data[at + k * 2 + 1] << 8)) == wrong[f][k];
+                     k++) {
+                }
+                if (k == wrong_n[f] && n + (size_t)right_n[f] <= max) {
+                    memcpy(codes + n, right[f], (size_t)right_n[f] * 2);
+                    n += (size_t)right_n[f];
+                    at += (uint32_t)wrong_n[f] * 2;
+                    fixed++;
+                    break;
+                }
+            }
+            if (f == fix_count) {
+                codes[n++] = (uint16_t)(data[at] | (data[at + 1] << 8));
+                at += 2;
+            }
+        }
+        codes[n] = CODE_END;
+        put32(out + w * 4, (uint32_t)used);
+        used += (n + 1) * 2;
+    }
+    if (fixed && used <= MESSAGE_TEXT_ROOM) {
+        port_disc_replace_member("font.txc", out, (uint32_t)used);
+    }
+    fprintf(stderr, "[mods] the disc's text put right: %d slips in the messages%s, %d item names\n", fixed,
+            used <= MESSAGE_TEXT_ROOM ? "" : " (too big: left out)", names);
+    free(out);
     free(data);
 }
 
