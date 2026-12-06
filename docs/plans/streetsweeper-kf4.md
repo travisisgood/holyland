@@ -92,3 +92,20 @@ Not settled: a properly ray-traced occlusion was not tried; 36% of seams don't m
 5. Vertex painting by hand on top (StreetSweeper's paint tools paint textures today, not vertex colours).
 6. Collision from the brush hulls (clip brushes: collision only).
 7. Write the pieces with their light block; the editor previews with the game's own formula.
+
+## Progress
+
+**2026-12-05, prototype step 1** (`tools/kf4map/`): map 104 exports to glTF: 18 pieces, 59 of 90 map objects (the 31
+rigged ones need the skinned decoder), 23 textures, 60 meshes, with its spawns, items, objects and light blocks as
+JSON. Checked:
+- Textures: every map uploads to the same addresses (0x2E40, 0x3540, 0x3C40, 0x3D40 on 102-106), so a frame's
+  starting VRAM holds a mix. Replaying a GS capture (map tour at map 104) to the moment the game uploads 104's
+  packets, its VRAM equals the export's in all four regions, and the 10 piece textures decode to the same 1,114,112
+  pixels (100%). Both sides use the same palette rules (Holyland's renderer's), so this proves data and addresses.
+- A map object's model is followed by its own texture data (a DMA tag and VIF DIRECT around GIF packets, uploaded when
+  it is drawn): each is read through its own copy of VRAM.
+- Rendered from the map tour's view (7000, 710, -3100, heading 0) it shows the game's wall, corner and barrel; the
+  game's colour cast is the light block and fog, not applied yet.
+- A barrel (object model 4) is a body, a flat shadow disc and 18 fragments at scale 0 until it breaks.
+
+Next: the skinned decoder (`Model_SetUpSkinned`) for rigged map objects and enemies (`chr/cNNNN.chr`), then items.
