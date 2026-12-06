@@ -19,8 +19,10 @@ keeps vertices on the brush planes and texture coordinates texel-exact.
 - **Lighting: a simple baker plus vertex painting.** Nothing from FaultLine (no qmlight): the point is a King's Field
   tool. The compile stage gets new steps of its own (below).
 
-Still open: whether StreetSweeper writes map files itself or Holyland does (and whether placement edits ship as an edit
-file Holyland applies at load, so a mod carries no disc content and two mods can touch one map).
+- **StreetSweeper reads and writes the map files itself** (Travis, 2026-12-05), into a Holyland mod's `files/`
+  folder. So the fork holds a C++ reader and writer of the whole format (pieces, PS2 model packets, textures,
+  collision), and Holyland is the runtime that proves a written map loads. The cost, accepted: a mod made from an
+  original map ships the whole map file (disc content), and two such mods of one map don't combine.
 
 ## The map file (`NNN.map` in KF4.DAT, read by `Map_ParseFile`, game/map/map.c)
 
