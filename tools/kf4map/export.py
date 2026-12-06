@@ -86,6 +86,7 @@ class Exporter:
         self.vram, self.glb = vram, glb
         self.materials, self.meshes, self.problems = {}, {}, []
         self.vram_now, self.meshes_done = vram, set()
+        self.after_own = None  # what a skinned model's draw sends after its own textures (the map's packets 3, 5)
 
     def material(self, tex0):
         key = (tex0 & ((1 << 61) - 1), id(self.vram_now))  # CLD aside; an object's own textures are its own
@@ -140,6 +141,8 @@ class Exporter:
         if key not in self.meshes:
             self.vram_now = self.vram.copy()
             self.vram_now.replay_texture_data(*texture_source)
+            if self.after_own:
+                self.after_own(self.vram_now)
             self.blocks_mesh(key, model.posed_vertices(motion))
             self.vram_now = self.vram
         mesh = self.meshes[key]
@@ -165,15 +168,28 @@ def main():
     disc = Disc(a.disc)
     m = Map(disc.member(f'{a.map:03d}.map'), a.map)
     vram = Vram(a.cache or os.path.join(a.out, '.cache'))
-    transfers = sum(vram.replay_gif(m.data, off, qwc) for off, qwc in m.texture_packets() if qwc)
+    # the map's packets are sent at different moments of a frame (Map_DrawRecords: 0, 1 and 5 before the pieces and
+    # the map objects; Map_DrawLateRecords: 2 and 5 before the pieces with flag bit 0; ModelTexture_SendForModel:
+    # an enemy's or a skinned object's own textures, then 3 and 5), and they overlap: each kind is read through its
+    # own state. VRAM keeps what the last frame left where nothing overwrites it, so the pieces' state is the late
+    # packets (and 3, 4) first, then 0, 1 and 5
+    packets = m.texture_packets()
+    def send(v, *which):
+        return sum(v.replay_gif(m.data, *packets[i]) for i in which if packets[i][1])
+    transfers = send(vram, 2, 3, 4, 0, 1, 5)
+    vram_late = vram.copy()
+    transfers += send(vram_late, 2, 5)
 
     glb = Glb()
     ex = Exporter(vram, glb)
     pieces = glb.node('pieces', Y_UP)
+    ex.after_own = lambda v: send(v, 3, 5)
     for pc in m.pieces:
         if pc['model'] < len(m.record_models):
-            ex.model(f"piece {pc['index']}", m.record_models[pc['model']], pc['matrix'], f"model{pc['model']}",
+            ex.vram_now = vram_late if pc['flags'] & 1 else vram
+            ex.model(f"piece {pc['index']}", m.record_models[pc['model']], pc['matrix'], f"model{pc['model']}{'_late' if pc['flags'] & 1 else ''}",
                      {k: v for k, v in pc.items() if k != 'matrix'}, pieces)
+            ex.vram_now = vram
     objects = glb.node('map objects', Y_UP)
     skipped_objects = 0
     obj_prm = disc.member('param/obj.prm')
@@ -223,6 +239,33 @@ def main():
         mat = trs(np.array(sp['position']), np.array(sp['rotation']), scale, 'yxz')
         ex.skinned(f"spawn {sp['index']} (chr {number})", ch.model, ch.motions[0] if ch.motions else None, mat,
                    f'chr{number}', sp, spawns, (ch.data, ch.texture_data))
+    # the items lying in the map (MapItem_InitMap, MapItem_DrawAll): an item's definition (param/item_nam.prm, rows
+    # of 0x40, model_file_number at 0x30) names its model among the map's item models; its blocks' TEX0 and its
+    # texture table are moved to 0x3B40 (palette 0x3EC0) and its vertex colours set to white (0xFF); placed as an
+    # entity is
+    items = glb.node('items', Y_UP)
+    item_nam, items_drawn = disc.member('param/item_nam.prm'), 0
+    for it in m.items:
+        number = struct.unpack_from('<H', item_nam, it['item'] * 0x40 + 0x30)[0]
+        it['model_file_number'] = number
+        mat = trs(np.array(it['position']), np.array(it['rotation']),
+                  np.array(it['scale']) if any(it['scale']) else np.ones(3), 'yxz')
+        model = m.item_models.get(number)
+        if model is None:
+            glb.node(f"item {it['index']} (no model)", mat, extras=it, parent=items)
+            continue
+        key = f'item_model{number}'
+        if key not in ex.meshes_done:
+            for part in model.parts:
+                for blk in part.blocks:
+                    blk.tex0 = (blk.tex0 & ~0x3FFF & ~(0x3FFF << 37)) | 0x3B40 | (0x3EC0 << 37)
+                    blk.vertices = [(p, n, uv, (255, 255, 255, c[3]), *rest) for p, n, uv, c, *rest in blk.vertices]
+            ex.vram_now = vram.copy()
+            ex.vram_now.replay_texture_data(m.data, model.texture_data, 0x3B40, 0x3EC0)
+        ex.model(f"item {it['index']}", model, mat, key, it, items)
+        ex.meshes_done.add(key)
+        ex.vram_now = vram
+        items_drawn += 1
     glb.write(os.path.join(a.out, f'map{a.map:03d}.glb'))
     with open(os.path.join(a.out, f'map{a.map:03d}.json'), 'w') as f:
         json.dump({'map': a.map, 'header': m.header, 'light_blocks': m.light_blocks,
@@ -230,7 +273,7 @@ def main():
                    'objects': m.objects, 'spawns': m.spawns, 'items': m.items}, f, indent=1)
     print(f'map {a.map:03d}: {len(m.pieces)} pieces, {len(m.record_models)} piece models, {len(m.objects)} objects '
           f'({skipped_objects} without a model), {len(m.spawns)} spawns ({len(characters)} characters, {missing} '
-          f'without a model), {len(m.items)} items (not drawn yet); {transfers} texture '
+          f'without a model), {len(m.items)} items ({items_drawn} drawn); {transfers} texture '
           f'uploads, {len(ex.materials)} textures, {len(glb.j["meshes"])} meshes')
     for p in ex.problems:
         print('  ', p)

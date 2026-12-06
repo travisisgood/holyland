@@ -78,28 +78,46 @@ class Vram:
         other.mem = (ctypes.c_uint8 * VRAM_BYTES).from_buffer_copy(self.mem)
         return other
 
-    def replay_texture_data(self, data, start):
-        """a model's own texture data (ModelInstance.texture_data: its size first, then a table of textures, each a
-        DMA/VIF-wrapped image upload and a palette upload): every upload in it replayed. An upload is found by its
-        GIF tag (PACKED, 4 A+D registers) whose first register is BITBLTBUF, and replayed with the IMAGE tag after
-        it. Returns how many uploads ran."""
-        size, count = struct.unpack_from('<i', data, start)[0], 0
-        for q in range(start + 0x10, start + size - 0x20, 16):
-            lo, hi = struct.unpack_from('<QQ', data, q)
-            regs = field(lo, 0, 15)
-            if not (1 <= regs <= 8 and field(lo, 58, 2) == 0 and field(lo, 60, 4) == 1 and hi == 0xE):
-                continue
-            addrs = [struct.unpack_from('<Q', data, q + 0x18 + i * 16)[0] for i in range(regs)]
-            if 0x50 not in addrs or 0x53 not in addrs:
-                continue
-            img = q + 16 + regs * 16  # the IMAGE tag after the registers
-            ilo = struct.unpack_from('<Q', data, img)[0]
-            if field(ilo, 58, 2) != 2:
-                continue
-            count += self.replay_gif(data, q, 1 + regs + 1 + field(ilo, 0, 15))
+    def replay_texture_data(self, data, start, texture_base=None, clut_base=None):
+        """a model's own texture data (ModelInstance.texture_data): a texture table (game/gfx/texture_table.c:
+        its size and entry count, then 16-byte entries whose first word is a chunk's offset). A chunk is a DMA tag and
+        VIF codes, then GIF: an A+D packet at +0x20 (TEXFLUSH, BITBLTBUF at +0x40, TRXPOS, TRXREG, TRXDIR), the
+        image's IMAGE tag at +0x80 and its data; unless that tag ends the packet, the palette's A+D packet follows
+        the image data the same way.
+        Every upload is replayed, the image's moved to texture_base and the palette's to clut_base when given (as
+        TextureTable_SetBasePointers does for the items' textures). Returns how many uploads ran."""
+        count = 0
+        entries = struct.unpack_from('<I', data, start + 4)[0]
+        for e in range(entries):
+            chunk = start + struct.unpack_from('<I', data, start + 0x10 + e * 0x10)[0]
+            # the image's A+D packet: its tag at +0x20 (TEXFLUSH, then BITBLTBUF at +0x40, ...)
+            ran, end, last = self._replay_upload(data, chunk + 0x20, texture_base)
+            count += ran
+            if not last:  # a palette upload follows: its A+D tag where the image ends (TEXFLUSH, then BITBLTBUF)
+                count += self._replay_upload(data, end, clut_base)[0]
         if count == 0:
             raise ValueError(f'no upload in the texture data at {start:#x}')
         return count
+
+    def _replay_upload(self, data, tag, base):
+        """one upload: an A+D packet (one of its registers BITBLTBUF, moved to base when given) and the IMAGE packet
+        after it. Returns (uploads run, where the image data ends, whether the IMAGE tag ends the packet)"""
+        lo = struct.unpack_from('<Q', data, tag)[0]
+        regs = field(lo, 0, 15)
+        if not (field(lo, 58, 2) == 0 and field(lo, 60, 4) == 1 and 1 <= regs <= 8):
+            raise ValueError(f'no A+D packet at {tag:#x}')
+        image = tag + 16 + regs * 16
+        ilo = struct.unpack_from('<Q', data, image)[0]
+        if field(ilo, 58, 2) != 2:
+            raise ValueError(f'no IMAGE packet at {image:#x}')
+        end = image + 16 + field(ilo, 0, 15) * 16
+        span = bytearray(data[tag:end])
+        if base is not None:
+            for i in range(regs):
+                if struct.unpack_from('<Q', span, 16 + i * 16 + 8)[0] == 0x50:
+                    v = struct.unpack_from('<Q', span, 16 + i * 16)[0]
+                    struct.pack_into('<Q', span, 16 + i * 16, (v & ~(0x3FFF << 32)) | ((base & 0x3FFF) << 32))
+        return self.replay_gif(bytes(span), 0, len(span) // 16), end, bool(field(ilo, 15, 1))
 
     def _row(self, psm, bp, bw, x, y, count):
         out = (ctypes.c_uint32 * count)()

@@ -286,6 +286,7 @@ class Map:
                 'item_script': u16(b, o + 0x58), 'despawn_range': u16(b, o + 0x5A),
             })
         cur += h['spawn_count'] * 0x60
+        items_at = cur
         self.items = []
         for i in range(h['item_count']):
             o = cur + i * 0x40
@@ -294,6 +295,19 @@ class Map:
                 'scale': f3(b, o + 0x20).tolist(), 'item': u16(b, o + 0x30), 'pickup_script': u16(b, o + 0x34),
                 'required_flag': b[o + 0x36], 'chance': b[o + 0x37], 'group': b[o + 0x38], 'slot_id': b[o + 0x3F],
             })
+        # the items' models (MapItem_InitMap): the 32 kinds after the item records (model file numbers, -1 ends
+        # them), and from item_models_offset a posed model then its texture data for each kind
+        kinds_at = items_at + h['item_count'] * 0x40
+        self.item_models, cur = {}, s32(b, 0x20)
+        for i in range(32):
+            kind = struct.unpack_from('<h', b, kinds_at + i * 2)[0]
+            if kind < 0:
+                break
+            mdl = PosedModel(b, cur)
+            cur += mdl.size
+            mdl.texture_data = cur
+            cur += s32(b, cur)
+            self.item_models[kind] = mdl
 
     def texture_packets(self):
         """the six prebuilt GIF packets (Map_ParseFile): (offset of the GIF data, qwords)"""

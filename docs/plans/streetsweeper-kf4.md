@@ -124,4 +124,21 @@ its 3 spawns as their characters (two skeletons, `chr/c0050.chr`, and an armoure
 - Not checked against the game's memory: the characters' and objects' own textures (their uploads happen when they
   are drawn; the map tour's view at 104 shows none of them). They decode coherent, none flat.
 
-Next: items lying in the world (`map_item_model_kinds`), then the light block and fog in the preview.
+**Step 3, items, and every map** (2026-12-06): all 64 maps export with no failures (3,008 textures).
+- Items lying in the world (`MapItem_InitMap`): the map's 32 item kinds follow its item records (model file
+  numbers, -1 ends them); from `item_models_offset` (header 0x20) a posed model then its texture data per kind. An
+  item's `item_nam.prm` row (0x40 bytes, `model_file_number` at 0x30) names its kind. Its blocks' TEX0 and its texture
+  table are moved to 0x3B40 (palette 0x3EC0) and its vertex colours set to white; it is placed as an entity is.
+- A texture table (game/gfx/texture_table.c): size and entry count, 16-byte entries with each chunk's offset; a chunk
+  is a DMA tag and VIF codes, an A+D packet at +0x20 (TEXFLUSH, BITBLTBUF at +0x40, TRXPOS, TRXREG, TRXDIR), the
+  IMAGE at +0x80; unless that tag ends the packet, the palette's A+D packet follows the image data the same way.
+- The map's packets are sent at different moments (`Map_DrawRecords`: 0, 1, 5 before the pieces and map objects;
+  `Map_DrawLateRecords`: 2, 5 before the pieces with flag bit 0; an enemy or skinned object: its own textures, then 3
+  and 5), and they overlap (map 002: packet 2 inside packet 1's area). Each kind is read through its own state, with
+  what earlier frames left in place (2, 3, 4 first, then 0, 1, 5).
+- 82 textures are one flat colour, and they are meant to be: white glows and light shafts (palettes of 0xFFFFFFFF,
+  32-bit regions of 0x80FFFFFF, coloured by their vertices), a black inner texture (image and palette of zeros), and
+  untextured blocks' 1x1. A sky dome renders white in the export (its vertex colours over a white texture, without
+  the game's fog).
+
+Next: the light block and fog in the preview; then the round trip (read, write unchanged, byte for byte).
