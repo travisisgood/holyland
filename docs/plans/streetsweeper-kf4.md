@@ -1,0 +1,83 @@
+# Authoring King's Field IV maps in StreetSweeper
+
+Design notes and the measurements behind them (talked through with Travis, 2026-12-05). Nothing is built yet.
+
+## The idea
+
+A fork of StreetSweeper (Travis's TrenchBroom-based editor, `D:\Q-Maker\toolsrc\qmakersrc\TrenchBroom-master`)
+whose engine is Holyland instead of FaultLine: author in brushes, export as meshes, link everything to FGD definitions,
+and play the result in Holyland as a mod. A fork rather than a game profile, because the export path (brushes to KF4
+pieces), the lighting and the play loop all differ from FaultLine's.
+
+StreetSweeper already has the brush-to-mesh step: **Meshify** (`D:\Q-Maker\docs\meshify_parity_2026-09-22.md`), which
+keeps vertices on the brush planes and texture coordinates texel-exact.
+
+## Decisions so far
+
+- **Existing maps first**, then new areas.
+- **Tier 1 is placement**: move, add, remove and retune enemies, items and map objects in the game's own maps.
+- **Lighting: a simple baker plus vertex painting.** Nothing from FaultLine (no qmlight): the point is a King's Field
+  tool. The compile stage gets new steps of its own (below).
+
+Still open: whether StreetSweeper writes map files itself or Holyland does (and whether placement edits ship as an edit
+file Holyland applies at load, so a mod carries no disc content and two mods can touch one map).
+
+## The map file (`NNN.map` in KF4.DAT, read by `Map_ParseFile`, game/map/map.c)
+
+One self-contained file per map: header (`MapSlotUnk08`, map/map.h), 32 fog blocks (+0x80), 32 light blocks
+(+0x480), scrolling textures, the pieces (+0x17C0, 0x80 bytes each, `MapRecordBounds` in collision/collision.h), flag
+blocks (0x40 each), 32 origins (where neighbouring maps join), map object placements (0x80 each, `MapObjectUnk08`),
+enemy/NPC spawns (0x60 each, `EntitySpawnInfo`), item placements (0x40 each, `MapItemDef`), the event script, the sound
+bank, six texture packets, and the piece models (`PosedModelFile`, back to back from `record_models_offset`).
+
+- Spawns, items and map objects are nearly all named: ready to become FGD entities.
+- **Enemies load from a shared pool by type** (`EntityPool_QueueLoad`): any enemy can be placed in any map.
+- **Map objects use models stored in the map's own file**: a kind of object the map doesn't have needs its model copied
+  in from another map.
+- 18 maps have setup code of their own (`MapSetup_RunForMap`, game/map/map_setup.c) that can move or spawn things.
+- A piece is placed by `Map_PlaceRecordModels`: scale, then rotate x, y, z, then translate; a part by
+  `ModelMatrix_BuildPartLocal` (scale, rotate x, z, y, translate). The record's bounds at +0x60/+0x70 are not the
+  model's extent (half the vertices fall outside them).
+- 23% of pieces (919 of 3,977) share their model, and so its vertex colours, with another piece; up to 22 copies in
+  one map (014).
+
+## How the world is lit (measured 2026-12-05, all 64 maps, offline from the ISO)
+
+The draw (VU1 program 0x000, `lit_colour` in port/gs/pc/shaders): each vertex's colour is
+
+    stored vertex colour x (ambient + 3 directional lights . normal) + up to 4 point lights
+
+- The **light block** (3 directional lights and an ambient) comes from the map's light blocks; nearly every map's
+  pieces all use block 0. 2,980 pieces get real directional light, 994 ambient only. Scripts can change it
+  (`ScriptCmd_SetMapLight`).
+- The **point lights** are dynamic: the map's light objects (map object kind 9, `MapObject_StartLight`), with colour,
+  range and flicker.
+- The **stored vertex colours** vary a lot (median spread within a piece 121 of 255), are mostly grey (r = g = b on the
+  median map), and are not explained by the normal (4%, median).
+
+### What the stored colours are: painted, not baked
+
+| Candidate (R2 of vertex brightness, maps 104 / 000 / 006) | Explains |
+|---|---|
+| The map's light objects, any radius, with or without facing | 1-24% |
+| Up to 20 freely placed point lights | 25-51% |
+| Occlusion (rough solid-angle stand-in, not ray traced) | 0-12% |
+| One brightness per texture | 6-34% |
+
+On all 64 maps: where two pieces share a vertex, their colours match exactly at 64% of 129,700 seam points (median
+difference 0), so they were made across the whole map and then cut; a smooth gradient plus a per-piece light explains
+61% (median); what is left is barely shared between neighbours 2-100 units apart (correlation 0.18). That is
+hand-painted vertex colour (broad shading plus vertex-to-vertex grit), the usual workflow of the time, with the runtime
+light block on top. There was probably no baker to copy.
+
+Not settled: a properly ray-traced occlusion was not tried; 36% of seams don't match (shared models account for some).
+
+## The compile stage (new steps)
+
+1. Group brushes into pieces (one brush group, one piece).
+2. Meshify each piece; split faces finely enough to hold vertex lighting.
+3. Bake: point lights with falloff, optional occlusion, written as greyscale vertex brightness.
+4. Optional "King's Field grit": per-vertex variation tuned to the measured statistics.
+5. Vertex painting by hand on top (StreetSweeper's paint tools paint textures today, not vertex colours).
+6. Collision from the brush hulls (clip brushes: collision only).
+7. Write the pieces with their light block; the editor previews with the game's own formula.
