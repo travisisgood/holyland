@@ -2,10 +2,12 @@
    it to choose it, as in a PC program. Only with the mouse let go (port/sdk/controls.c: outside play) and no
    pad script playing or recording, so scripted runs stay the same.
 
-   The pointer moves the cursor with the game's own presses: each menu frame it adds the up / down (or left /
-   right) step toward the line pointed at to the menu's buttons, so a screen's cursor moves as a pad would move
-   it, with its sounds and model loads. A click on a line presses cross once the cursor is on it; a click on
-   nothing does nothing. Right click is still circle (back), and the wheel up / down.
+   A screen that takes jumps (most do) has its cursor put straight on the line pointed at, in one move, with the
+   sound, model and text of that line only, as a PC program's list: the screen's own code moves it, by the line
+   given it, beside its up / down. On another screen the pointer moves the cursor with the game's own presses:
+   each menu frame it adds the up / down (or left / right) step toward the line to the menu's buttons, as a pad
+   would. A click on a line presses cross once the cursor is on it; a click on nothing does nothing. Right click
+   is still circle (back), and the wheel up / down.
 
    All on the game's thread. */
 #ifndef PORT_MENU_POINTER_H
@@ -18,6 +20,7 @@ extern "C" {
 /* what the menu does this frame for the pointer */
 typedef struct {
     int step;    /* -1: a step to the line before (up, or left), 1: to the line after, 0: none */
+    int jump;    /* the line to put the cursor on straight away (a screen that takes jumps), -1: none */
     int confirm; /* 1: press cross (the cursor is on the line clicked) */
 } MenuPointerMove;
 
@@ -28,8 +31,9 @@ void port_menu_pointer_begin(int width, int height);
    a line may be given several parts */
 void port_menu_pointer_line(int line, int x0, int y0, int x1, int y1);
 /* (the patched menus, once a menu frame, after port_menu_pointer_begin and before the screen reads its buttons)
-   the cursor is on line `cursor_line`: what to press for the pointer, from the lines of the last frame */
-MenuPointerMove port_menu_pointer_step(int cursor_line);
+   the cursor is on line `cursor_line`: what to do for the pointer, from the lines of the last frame; with
+   `jumps`, the screen takes a jump (move.jump) in place of steps */
+MenuPointerMove port_menu_pointer_step(int cursor_line, int jumps);
 /* (port/sdk/controls.c) a screen that takes pointing is shown: the left button is not cross there */
 int port_menu_pointer_active(void);
 

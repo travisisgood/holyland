@@ -1,8 +1,9 @@
 /* menu_pointer.c: PC-only. The mouse in the game's menus (port/include/port/menu_pointer.h).
 
    The lines a menu frame draws are kept; the next frame hit-tests the mouse against them. Moving the mouse onto
-   a line makes it the target; the cursor is stepped toward it, one step a frame, until it is there (or a few
-   frames pass with the cursor still, as on a line the screen skips). A step is not followed by another until it
+   a line makes it the target. A screen that takes jumps is told to put its cursor on the target, once; on
+   another the cursor is stepped toward it, one step a frame. Either way until it is there (or a few frames pass
+   with the cursor still, as on a line the screen skips). A jump or a step is not followed by another until it
    shows in the cursor (or SETTLE_FRAMES pass): a screen that draws its lines before it reads its buttons, as the
    save point's save list does, shows the cursor a frame late, and a press every frame carried it past the line
    and back, for as long as the mouse moved. Keys and the pad still move the cursor
@@ -18,7 +19,7 @@
 #define MAX_LINE_PARTS 256
 #define ACTIVE_VBLANKS 4 /* a screen that stepped this many vblanks ago still takes pointing */
 #define STUCK_FRAMES 30  /* frames with the cursor still before the target is given up (a fade takes ~10) */
-#define SETTLE_FRAMES 3  /* frames a step is waited for to show in the cursor before the next is pressed */
+#define SETTLE_FRAMES 3  /* frames a step or a jump is waited for to show in the cursor before the next */
 
 typedef struct {
     int line;
@@ -42,8 +43,8 @@ static struct {
     int confirm_target;    /* 1: cross is pressed once the cursor is on the target */
     int stuck;             /* frames the cursor stayed where it was, short of the target */
     int last_cursor;
-    int step_from;         /* the cursor the last step was pressed from */
-    int settle;            /* frames left to wait for that step to show in the cursor (0: none) */
+    int step_from;         /* the cursor the last step or jump was made from */
+    int settle;            /* frames left to wait for it to show in the cursor (0: none) */
     int vblanks_since_step;
     int log;               /* KF4_MENU_POINTER_LOG */
     int log_checked;
@@ -120,14 +121,14 @@ static void log_frame(int cursor_line, int pointed, MenuPointerMove move) {
         fprintf(stderr, "\n");
         last_count = set->count;
     }
-    if (move.step != 0 || move.confirm || (mp.moved && pointed >= 0)) {
-        fprintf(stderr, "[menu_pointer] cursor %d pointed %d target %d step %d confirm %d\n", cursor_line, pointed,
-                mp.target, move.step, move.confirm);
+    if (move.step != 0 || move.jump >= 0 || move.confirm || (mp.moved && pointed >= 0)) {
+        fprintf(stderr, "[menu_pointer] cursor %d pointed %d target %d step %d jump %d confirm %d\n", cursor_line,
+                pointed, mp.target, move.step, move.jump, move.confirm);
     }
 }
 
-MenuPointerMove port_menu_pointer_step(int cursor_line) {
-    MenuPointerMove move = {0, 0};
+MenuPointerMove port_menu_pointer_step(int cursor_line, int jumps) {
+    MenuPointerMove move = {0, -1, 0};
     int pointed = line_pointed();
     int distance;
 
@@ -158,7 +159,11 @@ MenuPointerMove port_menu_pointer_step(int cursor_line) {
             if (cursor_line != mp.last_cursor) {
                 mp.stuck = 0;
             }
-            move.step = distance < 0 ? -1 : 1;
+            if (jumps) {
+                move.jump = mp.target;
+            } else {
+                move.step = distance < 0 ? -1 : 1;
+            }
             mp.step_from = cursor_line;
             mp.settle = SETTLE_FRAMES;
         }

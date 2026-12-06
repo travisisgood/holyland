@@ -426,7 +426,7 @@ index dc651861ba57f7abc0495d8b37d5b371669b79cc..7335eac362587a7748fd7ddda979019e
 +
  #endif
 diff --git a/src/game/ui/menu_draw.c b/src/game/ui/menu_draw.c
-index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e62acd9bd 100644
+index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..c227329018b56621ef8d7996c23570cddbf452a4 100644
 --- a/src/game/ui/menu_draw.c
 +++ b/src/game/ui/menu_draw.c
 @@ -1,10 +1,15 @@
@@ -2537,26 +2537,34 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e
  }
  
  /* Sprite handler: a copy of the sprite, opaque (alpha 0x80) when its slot's bit is set in the mask, else clear. */
-@@ -4272,6 +4417,109 @@ s16 MenuPad_Update(void) {
+@@ -4272,6 +4417,131 @@ s16 MenuPad_Update(void) {
      return menu_buttons;
  }
  
 +/* PC: the mouse's pointing (port/include/port/menu_pointer.h). A screen that takes it gives, as it draws, its
 +   cursor (MenuPad_PointCursor) and its lines (MenuPad_PointLine, MenuPad_PointRows, MenuPad_PointParts); the
-+   next frame's MenuPad_Point steps the cursor toward the line pointed at. */
++   next frame's MenuPad_Point puts the cursor on the line pointed at: by the screen's own code, beside its up and
++   down (MenuPad_PointJump), on a screen that said it takes that (MenuPad_PointJumps); else by stepping it there,
++   pressing up or down. */
 +static s32 point_cursor = -1; /* the cursor's line the screen gave this frame (-1: none) */
 +static MenuAxis point_axis;
++static s32 point_jumps;       /* the screen gave this frame takes MenuPad_PointJump */
++static s32 point_jump = -1;   /* the line the cursor is to go to this frame (-1: none) */
 +
 +void MenuPad_Point(void) {
 +    MenuPointerMove move;
 +    s32 cursor = point_cursor;
++    s32 jumps = point_jumps;
 +
 +    point_cursor = -1;
++    point_jumps = 0;
++    point_jump = -1;
 +    port_menu_pointer_begin(MENU_SCREEN_WIDTH, MENU_SCREEN_HEIGHT);
 +    if (cursor < 0) {
 +        return;
 +    }
-+    move = port_menu_pointer_step(cursor);
++    move = port_menu_pointer_step(cursor, jumps);
++    point_jump = move.jump;
 +    if (move.step < 0) {
 +        menu_buttons |= point_axis == MENU_AXIS_VERTICAL ? PAD_UP : PAD_LEFT;
 +    } else if (move.step > 0) {
@@ -2571,6 +2579,18 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e
 +void MenuPad_PointCursor(s32 line, MenuAxis axis) {
 +    point_cursor = line;
 +    point_axis = axis;
++    point_jumps = 0; /* (MenuPad_PointJumps follows, for a cursor that takes jumps) */
++}
++
++void MenuPad_PointJumps(void) {
++    point_jumps = 1;
++}
++
++s32 MenuPad_PointJump(void) {
++    s32 line = point_jump;
++
++    point_jump = -1;
++    return line;
 +}
 +
 +void MenuPad_PointLine(s32 line, s32 gs_x0, s32 gs_y0, s32 gs_x1, s32 gs_y1) {
@@ -2622,7 +2642,8 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e
 +}
 +
 +/* PC: the mouse's pointing on a list of up to seven rows from top down (->prev) to last, a cursor bar's rows from
-+   gs_x0, gs_y0 (port/include/port/menu_pointer.h) */
++   gs_x0, gs_y0 (port/include/port/menu_pointer.h). Every list that points moves its cursor by row with
++   Menu_JumpListCursor (ui/menu_screens.c), so it takes jumps. */
 +void MenuPad_PointList(MenuItem *top, MenuItem *last, MenuItem *cursor, s32 gs_x0, s32 gs_y0, s32 gs_width) {
 +    s32 cursor_row = -1;
 +    s32 rows;
@@ -2641,13 +2662,14 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e
 +        return;
 +    }
 +    MenuPad_PointCursor(cursor_row, MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    MenuPad_PointRows(rows, gs_x0, gs_y0, gs_width, 0xB0, 0xB0);
 +}
 +
  /* the directional buttons' right and left */
  static s8 horizontal_repeating = 0;         /* 0x446DC0 TRUE while the held direction is repeating */
  static s8 horizontal_idle_frames = 0;       /* 0x446DC1 frames since the last step, stops at 11 */
-@@ -4566,12 +4814,11 @@ s32 MenuDraw_SetGsRegister(int reg_address, s64 reg_value) {
+@@ -4566,12 +4836,11 @@ s32 MenuDraw_SetGsRegister(int reg_address, s64 reg_value) {
      cursor++;
      while (*D2_CHCR & D_CHCR_STR) {
      }
@@ -2663,7 +2685,7 @@ index 02c6ee80fd8a424fd83c8e59cde4ced3ce4601c2..e82ac7c5a662e1ab5e5ed787eaa5368e
  }
  
  /* A copy of the sprite with the alpha passed in. */
-@@ -4584,7 +4831,7 @@ static SpritePacket *MenuSprite_SetAlpha(SpritePacket *packet, int alpha) {
+@@ -4584,7 +4853,7 @@ static SpritePacket *MenuSprite_SetAlpha(SpritePacket *packet, int alpha) {
  
  /* Draws a sprite like MenuSprite_DrawPlain, with handler entry_id % 1000; from 1000 on the sprite is drawn
     with `variant` as its alpha. */
@@ -2755,10 +2777,10 @@ index 284ee1619580424bcc02e41a5465bc68d1012e6d..3175997f6af246d05b5be187c178dc65
  #endif
 diff --git a/src/game/ui/menu_point.h b/src/game/ui/menu_point.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f8309de5bc7
+index 0000000000000000000000000000000000000000..b5022182ebf8795dc249dc886586ddcadb77b931
 --- /dev/null
 +++ b/src/game/ui/menu_point.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,44 @@
 +/* PC-only: the mouse's pointing in the menus (port/include/port/menu_pointer.h), the game's side, in
 +   ui/menu_draw.c: what the menu loops and screens call. */
 +#ifndef KF_MENU_POINT_H
@@ -2776,11 +2798,18 @@ index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f83
 +#define MENU_SCREEN_Y(gs_y) ((s32)(gs_y) / 16 - 0x790)
 +/* PC: how a screen's lines are walked: up / down, or left / right */
 +typedef enum { MENU_AXIS_VERTICAL, MENU_AXIS_HORIZONTAL } MenuAxis;
-+/* PC: the mouse's pointing (port/include/port/menu_pointer.h). Once a menu frame, after MenuPad_Update: steps the
-+   cursor toward the line pointed at, by what the screen gave as it drew the frame before. */
++/* PC: the mouse's pointing (port/include/port/menu_pointer.h). Once a menu frame, after MenuPad_Update: brings the
++   cursor to the line pointed at, by what the screen gave as it drew the frame before: a jump (MenuPad_PointJump),
++   or steps (the up / down presses it adds to menu_buttons). */
 +void MenuPad_Point(void);
 +/* PC: as a screen draws, its cursor's line (the line before is up, or left, along axis) */
 +void MenuPad_PointCursor(s32 line, MenuAxis axis);
++/* PC: as a screen draws, after MenuPad_PointCursor: that cursor takes MenuPad_PointJump (else the pointer steps it) */
++void MenuPad_PointJumps(void);
++/* PC: (a screen that takes jumps, where it reads up and down, with the same conditions) the line its cursor is to
++   be put on straight away, as a step there would put it (its sound, its model, its text), -1 for none; once a
++   frame: the line is taken */
++s32 MenuPad_PointJump(void);
 +/* PC: as a screen draws, a part of a line, in the GS's 12.4 coordinates */
 +void MenuPad_PointLine(s32 line, s32 gs_x0, s32 gs_y0, s32 gs_x1, s32 gs_y1);
 +/* PC: count lines one under the other, the first at gs_x0, gs_y0, each gs_step lower (as a cursor bar's rows) */
@@ -2788,12 +2817,16 @@ index 0000000000000000000000000000000000000000..882f07b65bf6bab2936fe88998ef3f83
 +/* PC: the parts of handler handler_index as the lines of their slots; across gs_x0 to gs_x1 when not 0 */
 +void MenuPad_PointParts(const SpritePacket *parts, u32 count, u8 handler_index, s32 gs_x0, s32 gs_x1);
 +/* PC: a list of up to seven rows from top down (->prev) to last, the cursor on cursor, as the cursor bar's rows
-+   from gs_x0, gs_y0 (0xB0 apart) */
++   from gs_x0, gs_y0 (0xB0 apart); it takes jumps (its mover calls Menu_JumpListCursor) */
 +void MenuPad_PointList(MenuItem *top, MenuItem *last, MenuItem *cursor, s32 gs_x0, s32 gs_y0, s32 gs_width);
++/* PC (ui/menu_screens.c): a list's mover, given MenuPad_PointJump's row: the cursor put straight on row `row` of
++   the window from top down (->prev) to last, with a step's sound and the list's `models` models named by `name`,
++   loaded afresh; FALSE, with nothing done, for a row the window does not have */
++s32 Menu_JumpListCursor(MenuItem **cursor, MenuItem *top, MenuItem *last, s32 row, void (*name)(void), s32 models);
 +
 +#endif
 diff --git a/src/game/ui/menu_screens.c b/src/game/ui/menu_screens.c
-index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf892328124d120a0 100644
+index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..c100ef8297429a07fc191685261be50c57f9ac0f 100644
 --- a/src/game/ui/menu_screens.c
 +++ b/src/game/ui/menu_screens.c
 @@ -4,6 +4,7 @@
@@ -3596,7 +3629,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  }
  
  /* Makes the main menu the current screen, with its parts faded out. */
-@@ -2955,6 +2975,43 @@ static void Menu_OpenMain(void) {
+@@ -2955,9 +2975,47 @@ static void Menu_OpenMain(void) {
  }
  
  /* The main menu: moves the cursor over its seven lines, draws the parts, and fades out to the chosen screen. */
@@ -3640,12 +3673,23 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  static void Menu_UpdateMain(HandlerContext *context) {
      u32 i;
      s32 line_count;
-@@ -2992,14 +3049,25 @@ static void Menu_UpdateMain(HandlerContext *context) {
++    s32 jump;
+     u32 full_alpha;
+     u8 kind;
+ 
+@@ -2990,16 +3048,32 @@ static void Menu_UpdateMain(HandlerContext *context) {
+                 screen_part_alphas[i] = pulse_sprite_alpha;
+             }
          }
++    } else if (menu_input_enabled != 0 && (jump = MenuPad_PointJump()) >= 0 && jump < line_count &&
++               jump != main_menu_line) {
++        main_menu_line = jump; /* PC: the mouse: straight to the line pointed at */
++        Sound_PlayMenu(1);
      }
      main_menu_line = (main_menu_line + 7) % line_count;
 +    /* PC: the mouse's pointing */
 +    MenuPad_PointCursor(main_menu_line, MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    MenuPad_PointParts(main_parts, main_part_count, 1, 0, 0);
  
      for (i = 0; i < main_part_count; i++) {
@@ -3668,7 +3712,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          }
          Menu_SetBlendMode(0);
      }
-@@ -3036,7 +3104,8 @@ static void Menu_UpdateMain(HandlerContext *context) {
+@@ -3036,7 +3110,8 @@ static void Menu_UpdateMain(HandlerContext *context) {
                              context->active_list = main_menu_line;
                              switch (context->active_list) {
                              case 0:
@@ -3678,7 +3722,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                                  break;
                              case 1:
                                  ((void (*)(s32))Menu_ChainSpellModels)(0); // match: the callee takes nothing
-@@ -3119,6 +3188,286 @@ static f32 Menu_PulseValue(f32 value, s32 start, s32 target) {
+@@ -3119,6 +3194,291 @@ static f32 Menu_PulseValue(f32 value, s32 start, s32 target) {
      return value;
  }
  
@@ -3818,6 +3862,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +    s32 kinds[USE_CATEGORY_COUNT];
 +    s32 count;
 +    s32 row;
++    s32 jump;
 +    u32 i;
 +    u8 kind;
 +    u32 full_alpha;
@@ -3844,6 +3889,9 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +            Sound_PlayMenu(1);
 +        } else if ((menu_buttons & PAD_DOWN) && use_category_cursor < count - 1) {
 +            use_category_cursor++;
++            Sound_PlayMenu(1);
++        } else if ((jump = MenuPad_PointJump()) >= 0 && jump < count && jump != use_category_cursor) {
++            use_category_cursor = jump; /* the mouse: straight to the row pointed at */
 +            Sound_PlayMenu(1);
 +        }
 +    }
@@ -3872,6 +3920,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +        bar.alpha = (s32)screen_part_alphas[253];
 +        MenuDraw_Bar(&bar);
 +        MenuPad_PointCursor(use_category_cursor, MENU_AXIS_VERTICAL);
++        MenuPad_PointJumps();
 +        MenuPad_PointRows(count, corner.f.lo16, corner.f.mid16, 0x1240, 0xB0, 0xB0);
 +        MenuText_SetColor(menu_draw_color);
 +        for (row = 0; row < count; row++) {
@@ -3965,7 +4014,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  /* The Use Item screen (main menu line 0): its parts, the turning model, the list of seven and the cursor bar. The
     confirm button uses the item and closes the menu, button 0x8000 opens the key items; fades in and out. */
  static void Menu_UpdateUseItem(HandlerContext *context) {
-@@ -3131,10 +3480,10 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3131,10 +3491,10 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
      MenuItem *bar_item;
      u32 i;
      s32 row;
@@ -3978,7 +4027,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      u8 kind;
      u32 full_alpha;
  
-@@ -3145,6 +3494,20 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3145,6 +3505,20 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
      corner.raw = 0x0A0F42407C306FE0;
      item = item_list_top[0]; // match: dead (the magic menu, Menu_UpdateCastSpell, takes its first row here); it keeps the address's high part out of a register
      if (item_list_cursor[0] != NULL) {
@@ -3999,7 +4048,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          Menu_MoveItemListCursor(context, menu_input_enabled == 0);
      }
      if (item_list_cursor[0] != NULL) {
-@@ -3156,9 +3519,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3156,9 +3530,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
          kind = item_parts[i].handler_index;
          ((void (*)(u8))Menu_SetBlendMode)(item_parts[i].blend_mode); // match: called as if it returned nothing
          if (item_list_cursor[0] != NULL) {
@@ -4011,7 +4060,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          }
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as if it returned nothing
      }
-@@ -3187,6 +3550,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3187,6 +3561,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
                  break;
              }
          }
@@ -4021,7 +4070,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      }
      if (item_list_cursor[0] != NULL) {
          sceVu0ViewScreenMatrix(menu_view_screen_matrix, 512.0f, 1.0f, 0.5f, 2048.0f, 2048.0f, 0.0f, 16777215.0f, 1.0f, 65536.0f);
-@@ -3197,9 +3563,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3197,9 +3574,9 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
          item = item_list_top[0];
          MenuText_SetColor(menu_draw_color);
          for (row = 0; row < 7; row++, item = item->prev) {
@@ -4033,7 +4082,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              word.f.mid16 += 0xB0;
              word.f.lo16 = 0x7080;
              if (item_list_page_mark[0]->prev == item) {
-@@ -3297,12 +3663,18 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3297,12 +3674,18 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
                  memset(screen_part_alphas, 0, 0x400);
                  switch (use_item_state) {
                  case 5:
@@ -4053,7 +4102,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                      break;
                  case 7:
                      ((s32 (*)(s32))Menu_ResetLoadBuffers)(0); // match: called as if it took a number and returned one
-@@ -3320,7 +3692,7 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
+@@ -3320,7 +3703,7 @@ static void Menu_UpdateUseItem(HandlerContext *context) {
  
  /* The Cast a Spell screen (main menu line 1): its parts, the list of seven spells and the cursor bar, the spell's
     text and model; fades in and out. */
@@ -4062,7 +4111,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      f32 view[16];
      f32 local[16];
      MenuCursorBar bar;
-@@ -3334,7 +3706,7 @@ static void Menu_UpdateCastSpell(s32 context) {
+@@ -3334,7 +3717,7 @@ static void Menu_UpdateCastSpell(s32 context) {
      s32 row;
      s32 page;
      s32 number;
@@ -4071,7 +4120,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      s32 entry;
      s32 slot;
      u8 kind;
-@@ -3348,7 +3720,7 @@ static void Menu_UpdateCastSpell(s32 context) {
+@@ -3348,7 +3731,7 @@ static void Menu_UpdateCastSpell(s32 context) {
          return;
      }
      if (cast_spell_state < 2) {
@@ -4080,7 +4129,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      }
      item = castable_spell_top[0];
      word.raw = 0x0C0AAE607C307080;
-@@ -3364,7 +3736,7 @@ static void Menu_UpdateCastSpell(s32 context) {
+@@ -3364,7 +3747,7 @@ static void Menu_UpdateCastSpell(s32 context) {
      for (; i < magic_part_count; i++) {
          kind = magic_parts[i].handler_index;
          Menu_SetBlendMode(magic_parts[i].blend_mode);
@@ -4089,7 +4138,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as if it returned nothing
      }
      for (row = 0; row < 7; row++, item = item->prev) {
-@@ -3386,6 +3758,9 @@ static void Menu_UpdateCastSpell(s32 context) {
+@@ -3386,6 +3769,9 @@ static void Menu_UpdateCastSpell(s32 context) {
              break;
          }
      }
@@ -4099,7 +4148,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      item = castable_spell_top[0];
      MenuText_SetColor(menu_draw_color);
      for (row = 0; row < 7; row++, item = item->prev) {
-@@ -3422,7 +3797,7 @@ static void Menu_UpdateCastSpell(s32 context) {
+@@ -3422,7 +3808,7 @@ static void Menu_UpdateCastSpell(s32 context) {
      packet[11] = 0;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 3;
@@ -4108,7 +4157,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      *D2_CHCR = D_CHCR_STR;
      DRAW_NODE_MODEL(&model_load_shown, local, menu_draw_color);
      if ((menu_buttons & PAD_CROSS) && menu_input_enabled != 0) {
-@@ -3574,6 +3949,7 @@ static void Menu_UpdateEquip(void) {
+@@ -3574,6 +3960,7 @@ static void Menu_UpdateEquip(void) {
      {
      void *definition;
      SpritePacket *parts;
@@ -4116,7 +4165,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      if ((menu_buttons & PAD_UP) && equip_model_shown != 0 && menu_input_enabled != 0 && worn_model_loading == 0) {
          EQUIP_LIST = EQUIP_LIST->next;
          ((void (*)(s32))Menu_ShiftEquipModelsNextList)(0); // match: called with the number alone
-@@ -3602,9 +3978,9 @@ static void Menu_UpdateEquip(void) {
+@@ -3602,9 +3989,9 @@ static void Menu_UpdateEquip(void) {
          kind = equip_parts[i].handler_index;
          SET_BLEND(equip_parts[i].blend_mode);
          if (Menu_IsEquipped(equip_group_shown, CURRENT_ITEM->group, CURRENT_ITEM->item_number)) {
@@ -4128,7 +4177,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          }
          SET_BLEND(0);
      }
-@@ -3827,7 +4203,7 @@ static void Menu_UpdateEquip(void) {
+@@ -3827,7 +4214,7 @@ static void Menu_UpdateEquip(void) {
                  detail_panel_sound_pending = 0;
                  for (i = 0; i < equip_s_part_count; i++) {
                      SET_BLEND(equip_s_parts[i].blend_mode);
@@ -4137,7 +4186,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                      SET_BLEND(0);
                  }
                  MenuText_SetColor(panel_text_color);
-@@ -3962,12 +4338,13 @@ static void Menu_UpdateEquip(void) {
+@@ -3962,12 +4349,13 @@ static void Menu_UpdateEquip(void) {
          MenuText_SetColor(menu_draw_color);
          ((int (*)(KindObject *))MenuDraw_Word)((KindObject *)&sprite); // match: the result register stays taken
      }
@@ -4152,7 +4201,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              SET_BLEND(0);
          }
          switch (equip_panel_state) {
-@@ -4028,7 +4405,9 @@ static void Menu_UpdateEquip(void) {
+@@ -4028,7 +4416,9 @@ static void Menu_UpdateEquip(void) {
          EquipGroupBytes unused_bytes = D_0043FDD0;
          f32 unused_pair[32];
  
@@ -4163,7 +4212,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              Sound_PlayMenu(0);
              if (weapon_defs[player_state.weapon].action_handler_index == 2 && EQUIP_LIST->group == 0
                  && weapon_defs[index].action_handler_index != 2) {
-@@ -4162,7 +4541,7 @@ static void Menu_UpdateStatus(void) {
+@@ -4162,7 +4552,7 @@ static void Menu_UpdateStatus(void) {
  
      for (i = 0; i < status_part_count; i++) {
          Menu_SetBlendMode(status_parts[i].blend_mode);
@@ -4172,7 +4221,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
  
-@@ -4331,7 +4710,7 @@ static void Menu_UpdateKeyItems(void) {
+@@ -4331,7 +4721,7 @@ static void Menu_UpdateKeyItems(void) {
      sceVu0ViewScreenMatrix(menu_view_screen_matrix, 512.0f, 1.0f, 0.5f, 2048.0f, 2048.0f, 0.0f, 16777215.0f, 1.0f, 65536.0f);
      for (i = 0; i < keylist_part_count; i++) {
          Menu_SetBlendMode(keylist_parts[i].blend_mode);
@@ -4181,7 +4230,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
      key_items_frames++;
-@@ -4340,7 +4719,7 @@ static void Menu_UpdateKeyItems(void) {
+@@ -4340,7 +4730,7 @@ static void Menu_UpdateKeyItems(void) {
          if (slot < 0) {
              continue;
          }
@@ -4190,7 +4239,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          if (upload->done != 0) {
              file = upload->pool_node->buffer;
              texture = (TextureHeader *)((char *)file + file->texture_offset);
-@@ -4421,6 +4800,15 @@ static void Menu_UpdateKeyItems(void) {
+@@ -4421,6 +4811,15 @@ static void Menu_UpdateKeyItems(void) {
              if (screen_part_alphas[i] < 0.0f) {
                  memset(screen_part_alphas, 0, 0x400);
                  key_item_row = 0;
@@ -4206,7 +4255,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                  menu_screen_handler = (void *)Menu_UpdateUseItem;
                  ((void (*)(s32))Menu_ResetLoadBuffers)(0); // match: the callee takes nothing
                  ((void (*)(s32))Menu_ChainItemListModels)(0); // match: the callee takes nothing
-@@ -4448,7 +4836,7 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+@@ -4448,15 +4847,16 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
      GsPackedWord word;
      s32 i;
      s32 row_count;
@@ -4215,16 +4264,26 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      s32 first_text;
      s32 entry;
      u32 *packet;
-@@ -4456,7 +4844,7 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+     PackageChunk *chunk;
      s32 show_picture;
      s32 row;
++    s32 jump;
      u32 full_alpha;
 -    s32 text;
 +    sptr text;
      s32 counter = 0;                /* one work variable: the pages tried, then a bit number, then a row */
  
      bar_origin.raw = 0x0001869F7C307EE0;
-@@ -4546,7 +4934,7 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+@@ -4542,11 +4942,16 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+         if (recollection_cursor >= row_count) {
+             recollection_cursor = 0;
+         }
++    } else if (menu_input_enabled != 0 && (jump = MenuPad_PointJump()) >= 0 && jump < row_count && jump < LIST_ROWS &&
++               (recollection_top + jump) % row_count != recollection_cursor) {
++        /* PC: the mouse: straight to the row pointed at, the window where it is */
++        Sound_PlayMenu(1);
++        recollection_cursor = (recollection_top + jump) % row_count;
+     }
  
      for (i = 0; i < image_part_count; i++) {
          Menu_SetBlendMode(image_parts[i].blend_mode);
@@ -4233,7 +4292,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
  
-@@ -4572,7 +4960,7 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+@@ -4572,7 +4977,7 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
          packet[11] = 0;
          while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
          *D2_QWC = 3;
@@ -4242,18 +4301,19 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          *D2_CHCR = D_CHCR_STR;
          chunk = (PackageChunk *)((char *)npc_package_load.pool_node->buffer + 0x10);
          for (i = 0; i < recollection_page; i++) {
-@@ -4628,6 +5016,10 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
+@@ -4628,6 +5033,11 @@ static void Menu_UpdateRecollection(HandlerContext *context) {
              }
              bar.alpha = (s32)screen_part_alphas[253];
              MenuDraw_Bar(&bar);
 +            /* PC: the mouse's pointing */
 +            MenuPad_PointCursor(i, MENU_AXIS_VERTICAL);
++            MenuPad_PointJumps();
 +            MenuPad_PointRows(row_count < LIST_ROWS ? row_count : LIST_ROWS, bar_origin.f.lo16, bar_origin.f.mid16,
 +                              0x1250, 0xB0, 0xB0);
              break;
          }
      }
-@@ -4734,7 +5126,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
+@@ -4734,7 +5144,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
      u32 i;
      s32 page;
      s32 number;
@@ -4262,7 +4322,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      s32 entry;
      u8 kind;
  
-@@ -4742,7 +5134,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
+@@ -4742,7 +5152,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
      for (i = 0; i < image_part_count; i++) {
          kind = image_parts[i].handler_index;
          Menu_SetBlendMode(image_parts[i].blend_mode);
@@ -4271,7 +4331,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
      if (npc_package_load.done != 0) {
-@@ -4766,7 +5158,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
+@@ -4766,7 +5176,7 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
          packet[11] = 0;
          while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
          *D2_QWC = 3;
@@ -4280,7 +4340,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          *D2_CHCR = D_CHCR_STR;
          chunk = (PackageChunk *)((char *)npc_package_load.pool_node->buffer + 0x10);
          for (i = 0; (s32)i < page; i++) {
-@@ -4795,11 +5187,13 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
+@@ -4795,11 +5205,13 @@ static void Menu_UpdateRecollectionPage(HandlerContext *context) {
      MenuText_SetPen(word);
      entry = ((s32 *)table)[context->active_list + 1];
      if (entry != 0) {
@@ -4294,7 +4354,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      }
      if (menu_buttons & PAD_CIRCLE) {
          Sound_PlayMenu(2);
-@@ -4836,10 +5230,10 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
+@@ -4836,10 +5248,10 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
      s32 row;
      s32 i;
      s32 kind;
@@ -4307,7 +4367,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  
      memset(view, 0, 0x40);
      view[10] = view[5] = view[0] = 0.8f;
-@@ -4908,9 +5302,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
+@@ -4908,9 +5320,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
          kind = recol_parts[i].handler_index;
          Menu_SetBlendMode(recol_parts[i].blend_mode);
          if (owned_list_current[0]->group != 12) {
@@ -4319,7 +4379,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          }
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
      }
-@@ -4940,6 +5334,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
+@@ -4940,6 +5352,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
              break;
          }
      }
@@ -4329,7 +4389,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  
      node = owned_list_top[0];
      cursor = owned_list_current[0];
-@@ -4983,9 +5380,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
+@@ -4983,9 +5398,9 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
          if (kind != 2) {
              ((void (*)(u8))Menu_SetBlendMode)(item_sel_parts[i].blend_mode); // match: called as returning nothing
              if (visible_item_state != 1 && ((worn_mask >> item_sel_parts[i].slot) & 1)) {
@@ -4341,7 +4401,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              }
              Menu_SetBlendMode(0);
          }
-@@ -5187,6 +5584,39 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
+@@ -5187,11 +5602,45 @@ static void Menu_UpdateVisibleItem(HandlerContext *context) {
      }
  }
  
@@ -4381,13 +4441,36 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  /* The System Config screen (main menu line 6): five lines, the first four open the memory card, options, button
     and brightness screens, the last asks yes or no and on yes ends the menu with GameStatus.bit9 set. */
  static void Menu_UpdateSystem(MenuScreenContext *context) {
-@@ -5212,30 +5642,80 @@ static void Menu_UpdateSystem(MenuScreenContext *context) {
+     u32 i;
+     s32 line_count = 5;
++    s32 jump;
+     u8 kind;
+     MenuCursorBar bar;
+     PadReport *report;
+@@ -5203,6 +5652,10 @@ static void Menu_UpdateSystem(MenuScreenContext *context) {
+         } else if ((menu_buttons & PAD_DOWN) && menu_input_enabled != 0) {
+             PLAY_MENU_SOUND(1);
+             system_menu_line++;
++        } else if (menu_input_enabled != 0 && (jump = MenuPad_PointJump()) >= 0 && jump < line_count &&
++                   jump != system_menu_line) {
++            PLAY_MENU_SOUND(1); /* PC: the mouse: straight to the line pointed at */
++            system_menu_line = jump;
+         }
+     } else {
+         if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
+@@ -5211,31 +5664,87 @@ static void Menu_UpdateSystem(MenuScreenContext *context) {
+         } else if ((menu_buttons & PAD_DOWN) && menu_input_enabled != 0) {
              PLAY_MENU_SOUND(1);
              quit_choice++;
-         }
+-        }
 -        if (quit_choice < 0) {
 -            quit_choice = 1;
 -        } else if (quit_choice >= 2) {
++        } else if (menu_input_enabled != 0 && (jump = MenuPad_PointJump()) >= 0 && jump < QUIT_CHOICES &&
++                   jump != quit_choice) {
++            PLAY_MENU_SOUND(1); /* PC: as the lines */
++            quit_choice = jump;
++        }
 +        if (quit_choice < 0) { /* PC: three answers */
 +            quit_choice = QUIT_CHOICES - 1;
 +        } else if (quit_choice >= QUIT_CHOICES) {
@@ -4398,9 +4481,11 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +    /* PC: the mouse's pointing: the lines, or the quit question's yes and no */
 +    if (system_screen_state != 4) {
 +        MenuPad_PointCursor(system_menu_line, MENU_AXIS_VERTICAL);
++        MenuPad_PointJumps();
 +        MenuPad_PointParts(system_parts, system_part_count, 1, 0, 0);
 +    } else {
 +        MenuPad_PointCursor(quit_choice, MENU_AXIS_VERTICAL);
++        MenuPad_PointJumps();
 +        MenuPad_PointRows(QUIT_CHOICES, 0x7710, 0x8010, 0x1250, 0xC0, 0xC0);
 +    }
  
@@ -4472,7 +4557,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          bar.first.f.lo16 = 0x7710;
          bar.first.f.mid16 = quit_choice * 0xC0 + 0x8010;
          bar.first.f.mid24 = 0x86470;
-@@ -5298,9 +5778,13 @@ static void Menu_UpdateSystem(MenuScreenContext *context) {
+@@ -5298,9 +5807,13 @@ static void Menu_UpdateSystem(MenuScreenContext *context) {
                      }
                  }
                  system_screen_state = 4;
@@ -4487,7 +4572,100 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              PLAY_MENU_SOUND(0);
              menu_input_enabled = 0;
              system_screen_state = 5;
-@@ -5595,32 +6079,54 @@ static s32 Menu_MoveAllItemsCursor(void) {
+@@ -5405,8 +5918,14 @@ s32 Menu_MoveItemListCursor(HandlerContext *context, s32 locked) {
+     MenuItem *cursor = item_list_cursor[0];
+     MenuItem *next;
+     s32 rows;
++    s32 jump;
+ 
+     if (cursor != NULL) {
++        if (!locked && (jump = MenuPad_PointJump()) >= 0 &&
++            Menu_JumpListCursor(&item_list_cursor[0], item_list_top[0], item_list_page_mark[0]->prev, jump,
++                                Menu_SetItemListModelNames, 5)) {
++            return TRUE; /* PC: the mouse put the cursor on a row */
++        }
+         if ((menu_buttons & PAD_UP) && !locked) {
+             next = cursor->next;
+             if (next != NULL) {
+@@ -5463,13 +5982,62 @@ s32 Menu_MoveItemListCursor(HandlerContext *context, s32 locked) {
+     return FALSE;
+ }
+ 
++/* PC: the mouse's jump on a list (MenuPad_PointList, MenuPad_PointJump): its cursor is put straight on row `row`
++   of the window from top down (->prev) to last, as a step would put it there: a step's sound, and the list's models
++   named afresh for it (by `name`) and loaded, the one shown first. The load in progress, if any, goes to the spare
++   node as a step sends it, so that it finishes and closes its file (the game has two); the `models` nodes (five,
++   the spells' three) are chained after it. The window does not move: the row is on it. FALSE, with nothing done,
++   for a row the window does not have, or the row the cursor is on. */
++s32 Menu_JumpListCursor(MenuItem **cursor, MenuItem *top, MenuItem *last, s32 row, void (*name)(void), s32 models) {
++    LinkNode *nodes[5];
++    MenuItem *item = top;
++    s32 i;
++
++    for (i = 0; i < row; i++) {
++        if (item == NULL || item == last) {
++            return FALSE;
++        }
++        item = item->prev;
++    }
++    if (item == NULL || item == *cursor) {
++        return FALSE;
++    }
++    *cursor = item;
++    Sound_PlayMenu(1);
++    nodes[0] = &model_load_shown;
++    nodes[1] = &model_load_up;
++    nodes[2] = &model_load_down;
++    nodes[3] = &model_load_left;
++    nodes[4] = &model_load_right;
++    Menu_MoveLoadToSpare();
++    for (i = 0; i < 5; i++) {
++        nodes[i]->done = 0;
++        nodes[i]->stage = 0;
++        nodes[i]->file_handle = -1;
++        nodes[i]->next = i + 1 < models ? nodes[i + 1] : NULL;
++    }
++    name();
++    if (model_load_chain != NULL) {
++        model_load_chain->next = &model_load_shown;
++    } else {
++        model_load_chain = &model_load_shown;
++    }
++    return TRUE;
++}
++
+ /* Moves the cursor of the spell list (castable_spell_cursor) a row, shifting the models with it. Returns 1 when a move
+    button was pressed. */
+ static int Menu_MoveSpellCursor(void) {
+     MenuItem *cur = castable_spell_cursor[0];
+     MenuItem *n;
++    s32 jump;
+ 
+     if (cur != NULL) {
++        if ((jump = MenuPad_PointJump()) >= 0 &&
++            Menu_JumpListCursor(&castable_spell_cursor[0], castable_spell_top[0], castable_spell_page_mark[0]->prev,
++                                jump, Menu_SetSpellModelNames, 3)) {
++            return 1; /* PC: the mouse put the cursor on a row */
++        }
+         if (menu_buttons & PAD_UP) {
+             n = cur->next;
+             if (n != NULL) {
+@@ -5537,8 +6105,14 @@ static s32 Menu_MoveAllItemsCursor(void) {
+     MenuItem *cursor = owned_list_current[0];
+     MenuItem *next;
+     s32 rows;
++    s32 jump;
+ 
+     if (cursor != NULL) {
++        if ((jump = MenuPad_PointJump()) >= 0 &&
++            Menu_JumpListCursor(&owned_list_current[0], owned_list_top[0], owned_list_page_mark[0]->prev, jump,
++                                Menu_SetAllItemsModelNames, 5)) {
++            return TRUE; /* PC: the mouse put the cursor on a row */
++        }
+         if (menu_buttons & PAD_UP) {
+             next = cursor->next;
+             if (next != NULL) {
+@@ -5595,32 +6169,54 @@ static s32 Menu_MoveAllItemsCursor(void) {
      return FALSE;
  }
  
@@ -4548,7 +4726,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              }
              break;
          case 3:
-@@ -5629,67 +6135,67 @@ static void Menu_UpdateCardSlot(void) {
+@@ -5629,67 +6225,67 @@ static void Menu_UpdateCardSlot(void) {
              case 5:
              case 9:
              case 10:
@@ -4632,7 +4810,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              break;
          }
          SET_PART_MODE(0);
-@@ -5728,35 +6234,38 @@ static void Menu_UpdateCardSlot(void) {
+@@ -5728,35 +6324,38 @@ static void Menu_UpdateCardSlot(void) {
          card_screen_state.dialog_id = 10;
          SaveCard_StartCheck(1);
      } else if (card_screen_state.card_op_running == 0 && card_screen_state.input_locked == 0) {
@@ -4682,7 +4860,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                      if (card_screen_state.dialog_id != -1) {
                          card_screen_state.dialog_id = -1;
                      } else {
-@@ -5829,7 +6338,7 @@ static void Menu_UpdateCardSlot(void) {
+@@ -5829,7 +6428,7 @@ static void Menu_UpdateCardSlot(void) {
                          card_screen_state.list_step = -1;
                          menu_screen_handler = (void *)Menu_UpdateSaveList;
                          save_list_opener = (void *)Menu_UpdateCardSlot;
@@ -4691,7 +4869,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                          card_screen_state.confirm_press_state = 0;
                          SaveCard_ClearLoadFailed(0);
                          SaveCard_ClearLoadFailed(1);
-@@ -5861,12 +6370,15 @@ static void Menu_UpdateSaveList(void) {
+@@ -5861,12 +6460,16 @@ static void Menu_UpdateSaveList(void) {
      u8 kind;
      s32 slot;
      s32 group;
@@ -4703,13 +4881,14 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +    f32 list_light;        /* PC: PcList_Light */
 +    ColorBytes text_color; /* PC: the area names' colour, dimmed with the rows */
 +    s32 drew_confirmation;
++    s32 jump;
  
 -    info[0] = (CardSaveInfo *)SaveCard_GetSaveInfo(0);
 +    info[0] = (CardSaveInfo *)SaveCard_GetSaveInfo(SaveCard_PcSave(0)); /* PC: the window's */
      D_00446DF4 = info[0]->level;
      D_00446DF8 = info[0]->experience;
      D_00446DFC = info[0]->gold;
-@@ -5879,7 +6391,7 @@ static void Menu_UpdateSaveList(void) {
+@@ -5879,7 +6482,7 @@ static void Menu_UpdateSaveList(void) {
      D_00446E18 = info[0]->play_hours;
      D_00446E1C = info[0]->play_minutes;
      D_00446E20 = info[0]->play_seconds;
@@ -4718,7 +4897,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      D_00446E24 = info[1]->level;
      D_00446E28 = info[1]->experience;
      D_00446E2C = info[1]->gold;
-@@ -5892,7 +6404,7 @@ static void Menu_UpdateSaveList(void) {
+@@ -5892,7 +6495,7 @@ static void Menu_UpdateSaveList(void) {
      D_00446E48 = info[1]->play_hours;
      D_00446E4C = info[1]->play_minutes;
      D_00446E50 = info[1]->play_seconds;
@@ -4727,7 +4906,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      D_00446E54 = info[2]->level;
      D_00446E58 = info[2]->experience;
      D_00446E5C = info[2]->gold;
-@@ -5907,10 +6419,11 @@ static void Menu_UpdateSaveList(void) {
+@@ -5907,10 +6510,11 @@ static void Menu_UpdateSaveList(void) {
      D_00446E80 = info[2]->play_seconds;
  
      if (card_screen_state.list_step == -1) {
@@ -4741,7 +4920,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              if (MENU_SCREEN_SAVES(&card_screen_state)->save_state[i] != 1) {
                  switch (i) {
                  case 0:
-@@ -5962,38 +6475,60 @@ static void Menu_UpdateSaveList(void) {
+@@ -5962,38 +6566,61 @@ static void Menu_UpdateSaveList(void) {
          }
      }
  
@@ -4781,6 +4960,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +                /* PC: the mouse's pointing: the saves there are */
 +                if (card_screen_state.list_step == -1) {
 +                    MenuPad_PointCursor(card_screen_state.selected_save, MENU_AXIS_VERTICAL);
++                    MenuPad_PointJumps();
 +                    MenuPad_PointLine(slot, data_parts[i].xyz0.X, data_parts[i].xyz0.Y, data_parts[i].xyz1.X,
 +                                      data_parts[i].xyz1.Y);
 +                }
@@ -4807,7 +4987,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          if (entry != 0) {
              MenuText_DrawWrapped((u16 *)(table + entry), 0x18);
          }
-@@ -6006,19 +6541,19 @@ static void Menu_UpdateSaveList(void) {
+@@ -6006,19 +6633,19 @@ static void Menu_UpdateSaveList(void) {
          if (kind == 3) {
              switch (card_screen_state.list_step) {
              case 8:
@@ -4832,7 +5012,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                  break;
              }
          } else {
-@@ -6028,14 +6563,18 @@ static void Menu_UpdateSaveList(void) {
+@@ -6028,14 +6655,18 @@ static void Menu_UpdateSaveList(void) {
              case 8:
              case 10:
              case 23:
@@ -4853,7 +5033,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          bar.first.f.lo16 = 0x7490;
          bar.first.f.mid16 = card_screen_state.confirm_choice * 0xC0 + 0x80A0;
          bar.first.f.mid24 = 0x5F370;
-@@ -6115,7 +6654,7 @@ static void Menu_UpdateSaveList(void) {
+@@ -6115,7 +6746,7 @@ static void Menu_UpdateSaveList(void) {
                      Sound_PlayMenu(0);
                      card_screen_state.list_step = 1;
                      memset(save_image, 0, 0x20000);
@@ -4862,7 +5042,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                  } else {
                      Sound_PlayMenu(2);
                      card_screen_state.list_step = -1;
-@@ -6175,17 +6714,12 @@ static void Menu_UpdateSaveList(void) {
+@@ -6175,17 +6806,12 @@ static void Menu_UpdateSaveList(void) {
                  }
              } else if ((menu_buttons & PAD_DOWN) && card_screen_state.input_locked == 0) {
                  switch (card_screen_state.list_step) {
@@ -4884,7 +5064,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                      break;
                  case 8:
                      Sound_PlayMenu(1);
-@@ -6194,17 +6728,12 @@ static void Menu_UpdateSaveList(void) {
+@@ -6194,23 +6820,24 @@ static void Menu_UpdateSaveList(void) {
                  }
              } else if ((menu_buttons & PAD_UP) && card_screen_state.input_locked == 0) {
                  switch (card_screen_state.list_step) {
@@ -4906,7 +5086,19 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                      break;
                  case 8:
                      Sound_PlayMenu(1);
-@@ -6269,27 +6798,128 @@ static void Menu_UpdateSaveList(void) {
+                     card_screen_state.confirm_choice = (card_screen_state.confirm_choice + 1) & 1;
+                     break;
+                 }
++            } else if (card_screen_state.input_locked == 0 && card_screen_state.list_step == -1 &&
++                       (jump = MenuPad_PointJump()) >= 0 && jump < 3 && jump != card_screen_state.selected_save &&
++                       MENU_SCREEN_SAVES(&card_screen_state)->save_state[jump] == 1) {
++                /* PC: the mouse: straight to the save pointed at (a row of the window there is a save on) */
++                card_screen_state.selected_save = jump;
++                Sound_PlayMenu(1);
+             }
+         }
+     }
+@@ -6269,27 +6896,134 @@ static void Menu_UpdateSaveList(void) {
          }
          break;
      }
@@ -4993,6 +5185,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      u32 i;
      u8 kind;
      u32 full_alpha;
++    s32 jump;
 +    static SpritePacket moved[64]; /* PC: the parts of lines moved up (MenuSprite_Draw's copies) */
  
 +    /* PC: up and down by the lines' places (line 0 last; past the lines not shown) */
@@ -5008,6 +5201,10 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      } else if ((menu_buttons & PAD_DOWN) && menu_input_enabled != 0) {
 -        context->selection++;
 +        context->selection = Options_LineAt((Options_Place(context->selection) + 1) % Options_ShownCount());
++        Sound_PlayMenu(1);
++    } else if (menu_input_enabled != 0 && (jump = MenuPad_PointJump()) >= 0 && jump < Options_ShownCount() &&
++               jump != Options_Place(context->selection)) {
++        context->selection = Options_LineAt(jump); /* the mouse: straight to the line pointed at */
          Sound_PlayMenu(1);
      }
 -    context->selection += 7;
@@ -5019,6 +5216,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +    /* PC: the mouse's pointing: the lines shown, from the orb before each across to the values, each as tall as the
 +       lines' spacing (15 lines of the field, the orb 10 of them from the top) */
 +    MenuPad_PointCursor(Options_Place(context->selection), MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    for (i = 0; i < option_part_count; i++) {
 +        if (option_parts[i].handler_index == 4 && option_parts[i].slot >= 0 &&
 +            Options_LineShown(option_parts[i].slot)) {
@@ -5040,7 +5238,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          if ((menu_buttons & (PAD_LEFT | PAD_RIGHT)) && menu_input_enabled != 0) {
              Sound_PlayMenu(1);
              if (sound_mode_change != 1) {
-@@ -6370,11 +7000,31 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
+@@ -6370,11 +7104,31 @@ static void Menu_UpdateOptions(MenuScreenContext *context) {
      }
  
      for (i = 0; i < option_part_count; i++) {
@@ -5075,7 +5273,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  
      if ((menu_buttons & PAD_CIRCLE) && menu_input_enabled != 0) {
          Sound_PlayMenu(2);
-@@ -6509,6 +7159,401 @@ static void Menu_ReadButtonSettings(void) {
+@@ -6509,6 +7263,407 @@ static void Menu_ReadButtonSettings(void) {
  static const MenuPadBitTable pad_bit_table = { { 0x0010, 0x0040, 0x0020, 0x0080, 0x0400, 0x0100, 0x1000, 0x4000, 0x2000, 0x8000, 0x0800, 0x0200 } };
  
  /* The button screen: picks a button for each of twelve actions, refuses to leave while two actions share one, and fades its parts. */
@@ -5296,6 +5494,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +    s32 chosen[96]; /* the rows that can be chosen, in order */
 +    s32 chosen_count = 0;
 +    s32 line;          /* the cursor's place among those */
++    s32 jump;
 +    s32 i;
 +    s32 shown;
 +    s32 y;
@@ -5350,6 +5549,10 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +            Sound_PlayMenu(2);
 +            menu_input_enabled = 0;
 +            system_screen_state = 2;
++        } else if ((jump = MenuPad_PointJump()) >= 0 && jump < chosen_count && jump != line) {
++            Sound_PlayMenu(1); /* the mouse: straight to the row pointed at */
++            line = jump;
++            keys_cursor = chosen[line];
 +        }
 +    }
 +    /* the cursor's row shown: the list scrolls under it */
@@ -5386,6 +5589,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
 +             (s32)screen_part_alphas[0xFD]);
 +    /* the mouse: each row that can be chosen a line, in the order Up and Down walk them */
 +    MenuPad_PointCursor(line, MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    for (i = 0; i < chosen_count; i++) {
 +        shown = chosen[i] - keys_first;
 +        if (shown >= 0 && shown < KEYS_SHOWN) {
@@ -5477,9 +5681,11 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  static void Menu_UpdateButtonConfig(void) {
      MenuPadBitTable pad_bits = pad_bit_table;
      MenuCursorBar bar;
-@@ -6528,6 +7573,10 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6527,7 +7682,12 @@ static void Menu_UpdateButtonConfig(void) {
+     s32 is_shared;
      s32 other;
      u32 full_alpha;
++    s32 jump;
  
 +    if (port_button_config_as_keys()) {
 +        Menu_UpdateKeyboardConfig(); /* PC: no controller connected: the keyboard's Key Config */
@@ -5488,19 +5694,32 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      if ((menu_buttons & PAD_UP) && menu_input_enabled != 0) {
          if (button_prompt == 0) {
              Sound_PlayMenu(1);
-@@ -6553,6 +7602,11 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6549,10 +7709,24 @@ static void Menu_UpdateButtonConfig(void) {
+         } else {
+             button_prompt_choice = (button_prompt_choice + 1) & 1;
+         }
++    } else if (menu_input_enabled != 0 && button_prompt == 0 && (jump = MenuPad_PointJump()) >= 0 &&
++               jump < choice_count + 1 && jump != button_line) {
++        /* PC: the mouse: straight to the line pointed at, as a step there */
++        Sound_PlayMenu(1);
++        for (i = 0; i < choice_count; i++) {
++            FOR_PAD_BIT(*button_settings[i], SET_CHOICE)
++        }
++        button_line = jump;
+     }
      line_count = choice_count + 1;
      button_line += line_count;
      button_line %= line_count;
 +    /* PC: the mouse's pointing: the lines (the bar's rows), not while a button is being asked for */
 +    if (button_prompt == 0) {
 +        MenuPad_PointCursor(button_line, MENU_AXIS_VERTICAL);
++        MenuPad_PointJumps();
 +        MenuPad_PointRows(line_count, 0x6FE0, 0x7BE0, 0xE60, 0xB0, 0xB0);
 +    }
  
      wrap = choice_count; // match: a second variable, set here, is what retail keeps in $16 for the two divisions
      for (i = 0; i < wrap; i++) {
-@@ -6625,14 +7679,14 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6625,14 +7799,14 @@ static void Menu_UpdateButtonConfig(void) {
          switch (kind) {
          case 2:
              if (button_prompt != 0) {
@@ -5518,7 +5737,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              }
              break;
          case 0x18:
-@@ -6656,7 +7710,7 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6656,7 +7830,7 @@ static void Menu_UpdateButtonConfig(void) {
                  D_00446DF4 = 0;
                  D_00446DF8 = 0;
              }
@@ -5527,7 +5746,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              break;
          case 0x21:
              if (D_00446E00 == 0) {
-@@ -6664,11 +7718,11 @@ static void Menu_UpdateButtonConfig(void) {
+@@ -6664,11 +7838,11 @@ static void Menu_UpdateButtonConfig(void) {
              }
              D_00446E04 = button_choices_shown[D_00446E00];
              // match: called as returning a value, which keeps $2 out of the count's increment
@@ -5541,7 +5760,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
              break;
          }
          ((void (*)(u8))Menu_SetBlendMode)(0); // match: called as returning nothing, which frees $2 for the loop test
-@@ -6891,16 +7945,16 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6891,16 +8065,16 @@ static void Menu_UpdateCardCheck(void) {
              ((void (*)(u8))Menu_SetBlendMode)(mc_mess_parts[i].blend_mode); // match: called as returning nothing, which frees $2 for the switch
              switch (card_screen_state.dialog_id) {
              case 0x10:
@@ -5562,7 +5781,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
                  break;
              }
              Menu_SetBlendMode(0);
-@@ -6908,6 +7962,9 @@ static void Menu_UpdateCardCheck(void) {
+@@ -6908,6 +8082,9 @@ static void Menu_UpdateCardCheck(void) {
      }
  
      if (card_screen_state.skip_drawing == 0) {
@@ -5572,7 +5791,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          bar.first.f.lo16 = 0x75D0;
          bar.first.f.mid16 = card_screen_state.selected_card * 0xE0 + 0x8250;
          bar.first.f.mid24 = 0xDBBA0;
-@@ -7043,7 +8100,7 @@ static void Menu_UpdateBrightness(void) {
+@@ -7043,7 +8220,7 @@ static void Menu_UpdateBrightness(void) {
      for (i = 0; i < bright_part_count; i++) {
          kind = bright_parts[i].handler_index;
          Menu_SetBlendMode(bright_parts[i].blend_mode);
@@ -5581,7 +5800,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
          Menu_SetBlendMode(0);
      }
      switch (system_screen_state) {
-@@ -7097,7 +8154,7 @@ static void Menu_WaitForCancel(void) {
+@@ -7097,7 +8274,7 @@ static void Menu_WaitForCancel(void) {
     text drawer returns, nothing without a text. */
  static int Menu_DrawEquipItemText(s32 index) {
      DataNode *node;
@@ -5590,7 +5809,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
      s32 slot;
      s32 entry;
      GsPackedWord word;
-@@ -7112,6 +8169,7 @@ static int Menu_DrawEquipItemText(s32 index) {
+@@ -7112,6 +8289,7 @@ static int Menu_DrawEquipItemText(s32 index) {
          MenuDraw_SetGsRegister(GS_REG_TEST_1, 0x30000);
          return MenuText_DrawWrappedLong((u16 *)(table + entry), 0x1B);
      }
@@ -5598,7 +5817,7 @@ index 20134d3592c5983cca603bd8a3a3a217a3eff6f5..34349eee060149354da05c5cf8923281
  }
  
  /* If the item list has anything: names its five models and chains the five load nodes for them. */
-@@ -7461,7 +8519,7 @@ void Menu_DrawBrightness(s32 level) {
+@@ -7461,7 +8639,7 @@ void Menu_DrawBrightness(s32 level) {
      cursor[1].as_int = 0xFFFFF;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 5;
@@ -6161,7 +6380,7 @@ index 9158a8a2bd6b47784a7aaa33e7bd5e8787d6e157..a2f71653e166205babb740e9d138dab2
  /* the effect shown when item `kind` is used (files item_ms/...), item_effect_defs_by_kind[kind] (kinds 0x46 to 0x52 are used) */
  typedef struct {
 diff --git a/src/game/ui/title.c b/src/game/ui/title.c
-index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603abba09693b 100644
+index cd2dcc4df93e39118ed42306e12844f72b8cf19d..4c62f06843366528f24c0c3cf6e2a07b4f81891e 100644
 --- a/src/game/ui/title.c
 +++ b/src/game/ui/title.c
 @@ -7,19 +7,31 @@
@@ -6354,20 +6573,20 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
          if (menu_choice == i) {
              menu_choice_tracks[i].length = 120;
          } else {
-@@ -394,6 +455,34 @@ int Title_InitMenu(void) {
+@@ -394,6 +455,35 @@ int Title_InitMenu(void) {
      return 0;
  }
  
 +/* PC: the mouse's pointing on the title's choices (port/include/port/menu_pointer.h): the choice the cursor is on,
 +   the choices' sprites (each one's text in the middle half of its height, as they are drawn half their height
-+   apart), and the presses it adds to the pad's for this frame. The screen is the 640 x 448 frame, the sprites
-+   placed from its centre. */
-+static void Title_Point(int choice, BootSprite *sprites, int count, PadReport *report) {
++   apart), and the press it adds to the pad's for this frame. The screen is the 640 x 448 frame, the sprites
++   placed from its centre. Returns the choice to go to straight away (the one pointed at), -1 for none. */
++static int Title_Point(int choice, BootSprite *sprites, int count, PadReport *report) {
 +    MenuPointerMove move;
 +    int i;
 +
 +    port_menu_pointer_begin(640, 448);
-+    move = port_menu_pointer_step(choice);
++    move = port_menu_pointer_step(choice, 1);
 +    for (i = 0; i < count; i++) {
 +        BootSprite *sprite = &sprites[i];
 +        int x = 320 + sprite->pos_x;
@@ -6384,17 +6603,27 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
 +    if (move.confirm) {
 +        report->pressed |= PAD_CROSS;
 +    }
++    return move.jump < count ? move.jump : -1;
 +}
 +
  /* One frame of the menu: moves the choice with the pad, and once one is confirmed
     fades the screen out and returns the choice plus one. Returns 0 until then. */
  int Title_UpdateMenu(void) {
-@@ -413,11 +502,14 @@ int Title_UpdateMenu(void) {
+@@ -402,6 +492,7 @@ int Title_UpdateMenu(void) {
+     u16 stick;
+     u16 stick_pressed;
+     int i;
++    int jump; /* PC: the choice the mouse points at, to go to straight away (-1: none) */
+ 
+     Pad_Update();
+     brightness = 1.0f;
+@@ -413,11 +504,15 @@ int Title_UpdateMenu(void) {
      }
      stick_pressed = stick & ~menu_held_stick;
      menu_held_stick = stick;
++    jump = -1;
 +    if (!menu_confirmed) {
-+        Title_Point(menu_choice, menu_choice_sprites, menu_choice_count, report); /* PC: the mouse's pointing */
++        jump = Title_Point(menu_choice, menu_choice_sprites, menu_choice_count, report); /* PC: the mouse's pointing */
 +    }
      if (menu_confirmed) {
          screen_timer--;
@@ -6405,16 +6634,21 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
          }
          brightness = screen_timer / 30.0f;
      } else if (((PadReportUnion *)report)->pressed.buttons & (PAD_CROSS | PAD_START)) {
-@@ -431,7 +523,7 @@ int Title_UpdateMenu(void) {
+@@ -431,7 +526,12 @@ int Title_UpdateMenu(void) {
          } else if ((stick_pressed | ((PadReportUnion *)report)->pressed.buttons) & PAD_DOWN) {
              menu_choice++;
          }
 -        menu_choice &= 3;
 +        menu_choice = (menu_choice + menu_choice_count) % menu_choice_count; /* PC: 4 or 5 choices */
++        menu_choice_sprites[menu_choice].frame = 60;
++        menu_choice_tracks[menu_choice].length = 120;
++    } else if (jump >= 0 && jump != menu_choice) { /* PC: the mouse: straight to the choice pointed at */
++        menu_choice_tracks[menu_choice].length = 0;
++        menu_choice = jump;
          menu_choice_sprites[menu_choice].frame = 60;
          menu_choice_tracks[menu_choice].length = 120;
      }
-@@ -440,7 +532,7 @@ int Title_UpdateMenu(void) {
+@@ -440,7 +540,7 @@ int Title_UpdateMenu(void) {
      Title_DrawSprite(brightness, &picture_right_sprite, 2);
      Title_DrawSprite(brightness, &title_logo_left_sprite, 2);
      Title_DrawSprite(brightness, &title_logo_right_sprite, 2);
@@ -6423,7 +6657,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
          Title_DrawSprite(brightness, &menu_choice_sprites[i], 0);
      }
      Title_DrawSprite(brightness, &copyright_sprite, 0);
-@@ -455,6 +547,9 @@ int Title_RunGameOver(void) {
+@@ -455,6 +555,9 @@ int Title_RunGameOver(void) {
      do {
          result = Title_UpdateGameOver();
          Title_SwapBuffers();
@@ -6433,7 +6667,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
      } while (result == 0);
      return result;
  }
-@@ -466,7 +561,7 @@ int Title_InitGameOver(void) {
+@@ -466,7 +569,7 @@ int Title_InitGameOver(void) {
      sceGsSyncV(0);
      sceGsResetGraph(0, 1, 2, 1);
      sceGsSetDefDBuff(&title_dbuff, 0, 640, 224, 3, 0, 1);
@@ -6442,7 +6676,7 @@ index cd2dcc4df93e39118ed42306e12844f72b8cf19d..7d0b8d7841e9285038ed0eb1059603ab
      ((int (*)(void))Title_SwapBuffers)(); // match: called as if it returned a value, which keeps $2 busy
      texture_cursor = (TextureHeader *)map_file_area;
      Title_LoadTexture("title\\gameover_load.tm2", TITLE_TEXTURE_GAME_OVER_LOAD);
-@@ -510,6 +605,9 @@ int Title_UpdateGameOver(void) {
+@@ -510,6 +613,9 @@ int Title_UpdateGameOver(void) {
      }
      stick_pressed = stick & ~game_over_held_stick;
      game_over_held_stick = stick;
@@ -6501,7 +6735,7 @@ index 2d93d8ffe6c19858a638f7e6f0beb307be469ea1..7400ae19d92c395476508326a8d6dfab
  
  /* Whether the player has any item other than the keys and the "none" items (the main menu's item screen). */
 diff --git a/src/game/ui/trade.c b/src/game/ui/trade.c
-index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee132beded 100644
+index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..222c7ade44a20a6e9f8bb06d537c271eb36b8fb3 100644
 --- a/src/game/ui/trade.c
 +++ b/src/game/ui/trade.c
 @@ -17,6 +17,10 @@
@@ -7157,7 +7391,22 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
  
      if (modal_input_locked == 0) {
-@@ -2887,6 +2947,7 @@ void Smith_Run(void) {
+@@ -2661,8 +2721,14 @@ static s32 Trade_MoveListCursor(HandlerContext *context) {
+     MenuItem *cursor = trade_stock_list_cursor[0];
+     MenuItem *next;
+     s32 rows;
++    s32 jump;
+ 
+     if (cursor != NULL) {
++        if ((jump = MenuPad_PointJump()) >= 0 &&
++            Menu_JumpListCursor(&trade_stock_list_cursor[0], trade_stock_list_top[0],
++                                trade_stock_list_page_mark[0]->prev, jump, Trade_SetModelNames, 5)) {
++            return TRUE; /* PC: the mouse put the cursor on a row */
++        }
+         if (menu_buttons & PAD_UP) {
+             next = cursor->next;
+             if (next != NULL) {
+@@ -2887,6 +2953,7 @@ void Smith_Run(void) {
                  menu_buttons = 0;
              }
          }
@@ -7165,7 +7414,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      sceGsSyncPath(0, 0);
      while (sceGsSyncV(0) != 0) {
-@@ -2927,7 +2988,7 @@ static s32 Smith_Start(void) {
+@@ -2927,7 +2994,7 @@ static s32 Smith_Start(void) {
      packet[7] = 0;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 2;
@@ -7174,7 +7423,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      *D2_CHCR = D_CHCR_STR;
      memset(screen_part_alphas, 0, 0x400);
      memset(panel_part_alphas, 0, 0x400);
-@@ -2960,7 +3021,7 @@ static s32 Smith_CopyFrameToTexture(void) {
+@@ -2960,7 +3027,7 @@ static s32 Smith_CopyFrameToTexture(void) {
      packet[1] = 0x100B4000; // match: the tag word packet[0] is written last
      packet[2] = 0xE;
      packet[3] = 0;
@@ -7183,7 +7432,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      packet[6] = 0x4C;
      packet[7] = 0;
      packet[8] = 0;
-@@ -2975,7 +3036,7 @@ static s32 Smith_CopyFrameToTexture(void) {
+@@ -2975,7 +3042,7 @@ static s32 Smith_CopyFrameToTexture(void) {
      packet[17] = 0xE00000;
      packet[18] = 0x40;
      packet[19] = 0;
@@ -7192,7 +7441,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      packet[22] = 0x6;
      packet[23] = 0;
      packet[24] = 0x80808080;
-@@ -3024,7 +3085,7 @@ static s32 Smith_CopyFrameToTexture(void) {
+@@ -3024,7 +3091,7 @@ static s32 Smith_CopyFrameToTexture(void) {
      packet[69] = 0;
      packet[70] = 0x5;
      packet[71] = 0;
@@ -7201,7 +7450,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      packet[74] = 0x4C;
      packet[75] = 0;
      packet[76] = 0;
-@@ -3058,7 +3119,7 @@ static s32 Smith_CopyFrameToTexture(void) {
+@@ -3058,7 +3125,7 @@ static s32 Smith_CopyFrameToTexture(void) {
      packet[0] = 0x8019;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 26;
@@ -7210,7 +7459,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      *D2_CHCR = D_CHCR_STR;
      sceGsSyncPath(0, 0);
      smith_run_step++;
-@@ -3133,11 +3194,38 @@ static void Smith_ChainModels(void) {
+@@ -3133,16 +3200,45 @@ static void Smith_ChainModels(void) {
      }
  }
  
@@ -7250,26 +7499,38 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 bar_drawn;
      MenuCursorBar bar;
      u32 full_alpha;
-@@ -3152,8 +3240,16 @@ static void Smith_UpdateSelectScreen(HandlerContext *context) {
-             context->active_list++;
-         }
-     }
--    line_count = 3;
--    context->active_list = (context->active_list + 3) % line_count;
+     u8 kind;
++    s32 jump;
+ 
 +    line_count = receive_shown ? 3 : 2; /* PC: 3 in retail */
+     if (modal_input_locked == 0 && smith_choices_active != 0) {
+         if (menu_buttons & PAD_UP) {
+             Sound_PlayMenu(1);
+@@ -3150,10 +3246,21 @@ static void Smith_UpdateSelectScreen(HandlerContext *context) {
+         } else if (menu_buttons & PAD_DOWN) {
+             Sound_PlayMenu(1);
+             context->active_list++;
++        } else if ((jump = MenuPad_PointJump()) >= 0 && jump < line_count && jump != context->active_list) {
++            Sound_PlayMenu(1); /* PC: the mouse: straight to the line pointed at */
++            context->active_list = jump;
++        }
++    }
 +    context->active_list = (context->active_list + line_count) % line_count;
 +    /* PC: the mouse's pointing */
 +    MenuPad_PointCursor(context->active_list, MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    MenuPad_PointRows(line_count, 0x76C0, 0x7EF0, 0x12C0, 0xC0, 0xD0);
 +    for (i = 0; i < pretune_part_count; i++) {
 +        if (pretune_parts[i].kind == 1 && (s32)pretune_parts[i].xyz0.Y > receive_y) {
 +            receive_y = pretune_parts[i].xyz0.Y;
-+        }
-+    }
+         }
+     }
+-    line_count = 3;
+-    context->active_list = (context->active_list + 3) % line_count;
  
      bar_drawn = FALSE;
      for (i = 0; i < pretune_part_count; i++) {
-@@ -3176,14 +3272,24 @@ static void Smith_UpdateSelectScreen(HandlerContext *context) {
+@@ -3176,14 +3283,24 @@ static void Smith_UpdateSelectScreen(HandlerContext *context) {
              MenuDraw_Bar(&bar);
          }
          ((int (*)(s8))Menu_SetBlendMode)(pretune_parts[i].blend_mode); // match: the byte is passed sign-extended here
@@ -7296,7 +7557,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          }
      }
  
-@@ -3352,7 +3458,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3352,7 +3469,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
      s32 row;
      s32 number;
      s32 index;
@@ -7305,7 +7566,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 entry;
      s32 variant;
      f32 angle;
-@@ -3388,22 +3494,24 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3388,22 +3505,24 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
          if (kind == 3) {
              switch (tune_parts[i].slot) {
              case 0:
@@ -7334,7 +7595,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      item = item_list_top[0];
      for (row = 0; row < 7; row++, item = item->prev) {
          if (item == item_list_cursor[0]) {
-@@ -3430,7 +3538,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3430,7 +3549,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
      for (line = 0, node = item_list_top[0]; line < 7; node = node->prev, line++) {
          def = &item_name_defs[node->item_number];
          MenuText_SetPen(word);
@@ -7343,7 +7604,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          word.f.mid16 += 0xB0;
          if (item_list_page_mark[0]->prev == node) {
              break;
-@@ -3490,7 +3598,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3490,7 +3609,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
              }
              for (i = 0; i < shop_g_part_count; i++) {
                  SELECT_PART((s8)shop_g_parts[i].blend_mode);
@@ -7352,7 +7613,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g_parts;
-@@ -3522,7 +3630,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3522,7 +3641,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
              }
              for (i = 0; i < shop_g2_part_count; i++) {
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode);
@@ -7361,7 +7622,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g2_parts;
-@@ -3555,7 +3663,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3555,7 +3674,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
              }
              for (i = 0; i < shop_a_part_count; i++) {
                  SELECT_PART((s8)shop_a_parts[i].blend_mode);
@@ -7370,7 +7631,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_a_parts;
-@@ -3599,7 +3707,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3599,7 +3718,7 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
      word.raw = 0x000A875083207080;
      MenuText_SetPen(word);
      if (entry != 0) {
@@ -7379,7 +7640,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      if ((menu_buttons & PAD_CROSS) && modal_input_locked == 0) {
          if ((item_list_cursor[0]->item_number < 220 ? GetWeaponLevel(item_list_cursor[0]->item_number - 150) < 100
-@@ -3687,6 +3795,102 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
+@@ -3687,6 +3806,102 @@ static void Smith_UpdateUpgradeList(HandlerContext *context) {
      }
  }
  
@@ -7482,7 +7743,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
  /* The screen Smith_UpdateUpgradeList opens for the item chosen from its list: draws the parts, the list with the item's panel,
     its name and its text, waits for accept or cancel and fades out. On accept the item's record gets level 100, the
     play time of now and the flag that makes that time count (LevelDef.upgrade_wait_minutes minutes, shown through D_00446E38); item
-@@ -3706,7 +3910,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3706,7 +3921,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
      s32 row;
      s32 number;
      s32 index;
@@ -7491,7 +7752,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 entry;
      s32 variant;
      f32 angle;
-@@ -3734,19 +3938,19 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3734,19 +3949,19 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
          if (kind == 3) {
              switch (tune_parts[i].slot) {
              case 0:
@@ -7515,7 +7776,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          }
          SELECT_PART(0);
      }
-@@ -3805,7 +4009,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3805,7 +4020,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
              }
              for (i = 0; i < shop_g_part_count; i++) {
                  SELECT_PART((s8)shop_g_parts[i].blend_mode);
@@ -7524,7 +7785,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g_parts;
-@@ -3838,7 +4042,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3838,7 +4053,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
              for (i = 0; i < shop_g2_part_count; i++) {
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode);
                  // match: called as returning a value, which keeps $2 away from the pointer formed for the next call
@@ -7533,7 +7794,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode); // match: the other lists hand 0 here
              }
              parts = shop_g2_parts;
-@@ -3871,7 +4075,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3871,7 +4086,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
              }
              for (i = 0; i < shop_a_part_count; i++) {
                  SELECT_PART((s8)shop_a_parts[i].blend_mode);
@@ -7542,7 +7803,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_a_parts;
-@@ -3909,24 +4113,45 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3909,24 +4124,45 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
      for (row = 0, item = item_list_top[0]; row < 7; item = item->prev, row++) {
          def = &item_name_defs[item->item_number];
          MenuText_SetPen(word);
@@ -7592,7 +7853,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      selected = item_list_cursor[0];
      table = Message_GetFontText(menu_heap);
      text_index = selected->item_number + MSG_ITEM_TEXT_FIRST + 1;
-@@ -3937,7 +4162,10 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -3937,7 +4173,10 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
          MenuText_DrawWordWrappedLong((u16 *)(table + entry), 0x33);
      }
      if (modal_input_locked == 0) {
@@ -7604,7 +7865,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
              Sound_PlayMenu(0);
              smith_screen_state = 2;
              smith_panel_state = 2;
-@@ -4017,6 +4245,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -4017,6 +4256,7 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
                  if (smith_screen_state == 4) {
                      PlayTime_Update();
                      bought = item_list_cursor[0];
@@ -7612,7 +7873,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                      if (bought->item_number < 220) {
                          if (bought->item_number == ITEM_BROKEN_KATANA) {
                              item_counts[ITEM_BROKEN_KATANA] = 0;
-@@ -4025,22 +4254,23 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
+@@ -4025,22 +4265,23 @@ static void Smith_UpdateUpgradeConfirm(HandlerContext *context) {
                              // forming the table's address out of this one (it does for "- 149")
                              *(ClockTime *)weapon_level_records[bought->item_number - 150 + 1].last_upgraded.bytes = current_play_time;
                              GetWeaponRecord(bought->item_number - 149)->level = 100;
@@ -7641,7 +7902,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                          Menu_ClearEquipSlot(item_list_cursor[0]->group);
                      }
                      context->active_list = 0;
-@@ -4085,7 +4315,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4085,7 +4326,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
      s32 row;
      s32 number;
      s32 index;
@@ -7650,7 +7911,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 entry;
      s32 variant;
      f32 angle;
-@@ -4122,24 +4352,24 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4122,24 +4363,24 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
          if (kind == 3) {
              switch (tune_parts[i].slot) {
              case 0:
@@ -7680,7 +7941,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          }
          SELECT_PART(0);
      }
-@@ -4148,6 +4378,8 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4148,6 +4389,8 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
          // the loop body: its three fields then leave the loop in the first loop pass and 0xFF only in the second.
          // The word's top byte is not used and cannot be told from the code.
          corner.raw = 0x000864707C306FE0;
@@ -7689,7 +7950,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          item = item_list_top[0];
          for (row = 0; row < 7; row++, item = item->prev) {
              if (item == item_list_cursor[0]) {
-@@ -4178,7 +4410,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4178,7 +4421,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
      for (line = 0, node = item_list_top[0]; line < 7; node = node->prev, line++) {
          def = &item_name_defs[node->item_number];
          MenuText_SetPen(word);
@@ -7698,7 +7959,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          word.f.mid16 += 0xB0;
          if (item_list_page_mark[0]->prev == node) {
              break;
-@@ -4241,7 +4473,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4241,7 +4484,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
              }
              for (i = 0; i < shop_g_part_count; i++) {
                  SELECT_PART((s8)shop_g_parts[i].blend_mode);
@@ -7707,7 +7968,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g_parts;
-@@ -4273,7 +4505,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4273,7 +4516,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
              }
              for (i = 0; i < shop_g2_part_count; i++) {
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode);
@@ -7716,7 +7977,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g2_parts;
-@@ -4306,7 +4538,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4306,7 +4549,7 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
              }
              for (i = 0; i < shop_a_part_count; i++) {
                  SELECT_PART((s8)shop_a_parts[i].blend_mode);
@@ -7725,7 +7986,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_a_parts;
-@@ -4341,18 +4573,49 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4341,18 +4584,49 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
          }
      }
      if (smith_confirm_shown != 0) {
@@ -7777,7 +8038,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      selected = item_list_cursor[0];
      table = Message_GetFontText(menu_heap);
-@@ -4364,12 +4627,16 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4364,12 +4638,16 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
          MenuText_DrawWordWrappedLong((u16 *)(table + entry), 0x33);
      }
      if (modal_input_locked == 0) {
@@ -7795,7 +8056,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  Sound_PlayMenu(0);
                  smith_screen_state = 3;
                  modal_input_locked = 1;
-@@ -4475,20 +4742,21 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4475,20 +4753,21 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
                      smith_upgrade_choice = 0;
                  } else if (smith_screen_state == 7) {
                      PlayTime_Update();
@@ -7820,7 +8081,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                              break;
                          }
                      } else {
-@@ -4496,23 +4764,24 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
+@@ -4496,23 +4775,24 @@ static void Smith_UpdateListWithConfirm(HandlerContext *context) {
                          switch (smith_upgrade_choice) {
                          case 0:
                              worn_item_level_records[item_list_cursor[0]->item_number - 220].gained_values[0]++;
@@ -7850,7 +8111,11 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                          Menu_ClearEquipSlot(item_list_cursor[0]->group);
                      }
                      smith_handler = Smith_UpdateSelectScreen;
-@@ -4563,7 +4832,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4560,10 +4840,11 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+     u32 count;
+     u32 i;
+     s32 line_count;
++    s32 jump;
      s32 line_offset;
      s32 number;
      s32 index;
@@ -7859,17 +8124,25 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 entry;
      s32 variant;
      f32 angle;
-@@ -4582,6 +4851,9 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4578,10 +4859,17 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+         } else if (menu_buttons & PAD_UP) {
+             Sound_PlayMenu(1);
+             smith_upgrade_choice--;
++        } else if ((jump = MenuPad_PointJump()) >= 0 && jump < 3 && jump != smith_upgrade_choice) {
++            Sound_PlayMenu(1); /* PC: the mouse: straight to the line pointed at */
++            smith_upgrade_choice = jump;
+         }
      }
      line_count = 3;
      smith_upgrade_choice = (s8)(smith_upgrade_choice + 3) % line_count;
 +    /* PC: the mouse's pointing */
 +    MenuPad_PointCursor(smith_upgrade_choice, MENU_AXIS_VERTICAL);
++    MenuPad_PointJumps();
 +    MenuPad_PointRows(3, 0x7490, 0x7DF0, 0x8B0, 0xB0, 0xE0);
      D_00446E30 = 100;
      if (item_list_cursor[0]->item_number < 220) {
          D_00446E34 = GetWeaponLevel(item_list_cursor[0]->item_number - 150);
-@@ -4596,7 +4868,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4596,7 +4884,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
      bar_drawn = FALSE;
      for (i = 0; i < tune_s_part_count; i++) {
          if (!bar_drawn && tune_s_parts[i].has_cursor_bar == 1) {
@@ -7878,7 +8151,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
              bar_drawn = TRUE;
              bar.first.f.lo16 = word.f.lo16;
              line_offset = smith_upgrade_choice * 0xB0; // match: kept in a variable, or the sums below fold to constants
-@@ -4621,7 +4893,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4621,7 +4909,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
          }
          kind = tune_s_parts[i].handler_index;
          SELECT_PART((s8)tune_s_parts[i].blend_mode);
@@ -7887,7 +8160,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          SELECT_PART(0);
      }
      MenuText_SetColor(menu_draw_color);
-@@ -4675,7 +4947,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4675,7 +4963,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
              variant = player_weapon[item_list_cursor[0]->group];
              for (i = 0; i < shop_g_part_count; i++) {
                  SELECT_PART((s8)shop_g_parts[i].blend_mode);
@@ -7896,7 +8169,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g_parts;
-@@ -4700,7 +4972,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4700,7 +4988,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
              variant = player_weapon[item_list_cursor[0]->group];
              for (i = 0; i < shop_g2_part_count; i++) {
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode);
@@ -7905,7 +8178,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g2_parts;
-@@ -4726,7 +4998,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4726,7 +5014,7 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
              D_00446E2C = 100;
              for (i = 0; i < shop_a_part_count; i++) {
                  SELECT_PART((s8)shop_a_parts[i].blend_mode);
@@ -7914,7 +8187,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_a_parts;
-@@ -4764,10 +5036,10 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
+@@ -4764,10 +5052,10 @@ static void Smith_UpdateItemScreen(HandlerContext *context) {
      table = Message_GetFontText(menu_heap);
      text_index = selected->item_number + MSG_ITEM_TEXT_FIRST + 1;
      entry = ((s32 *)table)[text_index];
@@ -7927,7 +8200,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      if (modal_input_locked == 0) {
          if (menu_buttons & PAD_CROSS) {
-@@ -4869,7 +5141,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -4869,7 +5157,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
      s32 row;
      s32 number;
      s32 index;
@@ -7936,7 +8209,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      s32 entry;
      s32 variant;
      f32 angle;
-@@ -4905,22 +5177,25 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -4905,22 +5193,25 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
          if (kind == 3) {
              switch (tune_parts[i].slot) {
              case 0:
@@ -7966,7 +8239,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      item = smith_collect_list_top[0];
      for (row = 0; row < 7; row++, item = item->prev) {
          if (item == smith_collect_list_cursor[0]) {
-@@ -4947,7 +5222,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -4947,7 +5238,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
      for (line = 0, node = smith_collect_list_top[0]; line < 7; node = node->prev, line++) {
          def = &item_name_defs[node->item_number];
          MenuText_SetPen(word);
@@ -7975,7 +8248,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          word.f.mid16 += 0xB0;
          if (smith_collect_list_page_mark[0]->prev == node) {
              break;
-@@ -5007,7 +5282,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -5007,7 +5298,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
              }
              for (i = 0; i < shop_g_part_count; i++) {
                  SELECT_PART((s8)shop_g_parts[i].blend_mode);
@@ -7984,7 +8257,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g_parts;
-@@ -5039,7 +5314,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -5039,7 +5330,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
              }
              for (i = 0; i < shop_g2_part_count; i++) {
                  SELECT_PART((s8)shop_g2_parts[i].blend_mode);
@@ -7993,7 +8266,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_g2_parts;
-@@ -5072,7 +5347,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -5072,7 +5363,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
              }
              for (i = 0; i < shop_a_part_count; i++) {
                  SELECT_PART((s8)shop_a_parts[i].blend_mode);
@@ -8002,7 +8275,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  SELECT_PART(0);
              }
              parts = shop_a_parts;
-@@ -5114,7 +5389,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
+@@ -5114,7 +5405,7 @@ static void Smith_UpdateCollectList(HandlerContext *context) {
      word.raw = 0x000A875083207080;
      MenuText_SetPen(word);
      if (entry != 0) {
@@ -8011,7 +8284,22 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      if (modal_input_locked == 0) {
          if (menu_buttons & PAD_CROSS) {
-@@ -5313,6 +5588,7 @@ void SaveScreen_Run(void) {
+@@ -5214,8 +5505,14 @@ static s32 Smith_MoveListCursor(HandlerContext *context) {
+     MenuItem *cursor = smith_collect_list_cursor[0];
+     MenuItem *next;
+     s32 rows;
++    s32 jump;
+ 
+     if (cursor != NULL) {
++        if ((jump = MenuPad_PointJump()) >= 0 &&
++            Menu_JumpListCursor(&smith_collect_list_cursor[0], smith_collect_list_top[0],
++                                smith_collect_list_page_mark[0]->prev, jump, Smith_SetModelNames, 5)) {
++            return TRUE; /* PC: the mouse put the cursor on a row */
++        }
+         if (menu_buttons & PAD_UP) {
+             next = cursor->next;
+             if (next != NULL) {
+@@ -5313,6 +5610,7 @@ void SaveScreen_Run(void) {
                  menu_buttons = 0;
              }
          }
@@ -8019,7 +8307,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      }
      sceGsSyncPath(0, 0);
      while (sceGsSyncV(0) != 0) {
-@@ -5400,7 +5676,7 @@ static s32 SaveScreen_DrawBackground(void) {
+@@ -5400,7 +5698,7 @@ static s32 SaveScreen_DrawBackground(void) {
      packet->first_frame_z_corner1 = 0;
      packet->first_frame_xy_corner1_register = 5;
      packet->first_frame_xy_corner1_pad = 0;
@@ -8028,7 +8316,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      packet->second_frame_register = 0x4C;
      packet->second_frame_pad = 0;
      packet->second_frame_st_corner0_s = 0;
-@@ -5434,7 +5710,7 @@ static s32 SaveScreen_DrawBackground(void) {
+@@ -5434,7 +5732,7 @@ static s32 SaveScreen_DrawBackground(void) {
      packet->gif_tag = 0x8019;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 0x1A;
@@ -8037,7 +8325,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      *D2_CHCR = D_CHCR_STR;
      sceGsSyncPath(0, 0);
      menu_draw_color.red = menu_draw_color.green = menu_draw_color.blue = 0x80;
-@@ -5489,11 +5765,11 @@ static int SaveScreen_Start(HandlerContext *context) {
+@@ -5489,11 +5787,11 @@ static int SaveScreen_Start(HandlerContext *context) {
      packet[7] = 0;
      while ((*D2_CHCR & D_CHCR_STR) || (*GIF_STAT & GIF_STAT_APATH));
      *D2_QWC = 2;
@@ -8051,7 +8339,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      screen = &save_screen_state;
      screen->dialog_id = -1;
      screen->card_update_result = 0;
-@@ -5544,8 +5820,25 @@ static int SaveScreen_CutModelChain(void) {
+@@ -5544,8 +5842,25 @@ static int SaveScreen_CutModelChain(void) {
      return 1;
  }
  
@@ -8078,7 +8366,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
  static void SaveScreen_UpdateCardSelect(void) {
      MenuCursorBar bar;
      GsPackedWord unused_corner;
-@@ -5555,6 +5848,9 @@ static void SaveScreen_UpdateCardSelect(void) {
+@@ -5555,6 +5870,9 @@ static void SaveScreen_UpdateCardSelect(void) {
      s32 slot;
      s32 card_flags;
      PadReport *report;
@@ -8088,7 +8376,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
  
      card_result = SaveCard_Update();
      if (SaveCard_HasCard(save_screen_state.selected_card) == 0 && save_screen_state.dialog_id == 14) {
-@@ -5563,30 +5859,32 @@ static void SaveScreen_UpdateCardSelect(void) {
+@@ -5563,30 +5881,32 @@ static void SaveScreen_UpdateCardSelect(void) {
      if (save_screen_state.check_finished == 0 && SaveCard_IsCheckRunning() == 0) {
          save_screen_state.input_locked = 0;
          save_screen_state.check_finished = 1;
@@ -8128,7 +8416,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  }
              }
              break;
-@@ -5600,75 +5898,78 @@ static void SaveScreen_UpdateCardSelect(void) {
+@@ -5600,75 +5920,78 @@ static void SaveScreen_UpdateCardSelect(void) {
              case 14:
              case 15:
              case 21:
@@ -8226,7 +8514,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          // match: a depth nothing reads; without it the 64-bit mask of the bar's depth field is loaded after the branch below
          unused_corner.f.mid24 = 0x5F370;
          bar.first.f.lo16 = 0x7580;
-@@ -5781,19 +6082,27 @@ static void SaveScreen_UpdateCardSelect(void) {
+@@ -5781,19 +6104,27 @@ static void SaveScreen_UpdateCardSelect(void) {
          save_screen_state.card_op_running = 0;
          SaveCard_StartCheck(1);
      } else if (save_screen_state.card_op_running == 0 && save_screen_state.input_locked == 0) {
@@ -8263,7 +8551,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                      if (save_screen_state.dialog_id == 14) {
                          if (SaveCard_StartReadList(save_screen_state.selected_card, 0) == 0) {
                              save_screen_state.card_op_running = 1;
-@@ -5877,7 +6186,7 @@ static void SaveScreen_UpdateCardSelect(void) {
+@@ -5877,7 +6208,7 @@ static void SaveScreen_UpdateCardSelect(void) {
                      save_screen_state.confirm_press_state = 0;
                      save_screen_handler = (int (*)())SaveScreen_UpdateSaveList;
                      save_screen_state.free_clusters = 0;
@@ -8272,7 +8560,15 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                      pulse_value_falling = 0;
                      pulse_sprite_falling = 0;
                      card_flags = SaveCard_GetSaveMask();
-@@ -5929,10 +6238,13 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -5918,6 +6249,7 @@ static void SaveScreen_UpdateSaveList(void) {
+     CardSaveInfo *info[3];
+     MenuCursorBar bar;
+     s32 i;
++    s32 jump;
+     s32 first_arg;
+     s32 second_arg;
+     s32 kind;
+@@ -5929,10 +6261,13 @@ static void SaveScreen_UpdateSaveList(void) {
      PadReport *report;
      s32 same_count;
      s32 save_state;
@@ -8287,7 +8583,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      D_00446DF4 = info[0]->level;
      D_00446DF8 = info[0]->experience;
      D_00446DFC = info[0]->gold;
-@@ -5945,7 +6257,7 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -5945,7 +6280,7 @@ static void SaveScreen_UpdateSaveList(void) {
      D_00446E18 = info[0]->play_hours;
      D_00446E1C = info[0]->play_minutes;
      D_00446E20 = info[0]->play_seconds;
@@ -8296,7 +8592,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      D_00446E24 = info[1]->level;
      D_00446E28 = info[1]->experience;
      D_00446E2C = info[1]->gold;
-@@ -5958,7 +6270,7 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -5958,7 +6293,7 @@ static void SaveScreen_UpdateSaveList(void) {
      D_00446E48 = info[1]->play_hours;
      D_00446E4C = info[1]->play_minutes;
      D_00446E50 = info[1]->play_seconds;
@@ -8305,7 +8601,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
      D_00446E54 = info[2]->level;
      D_00446E58 = info[2]->experience;
      D_00446E5C = info[2]->gold;
-@@ -5975,10 +6287,12 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -5975,10 +6310,12 @@ static void SaveScreen_UpdateSaveList(void) {
      if ((save_screen_state.list_step == -1 && (save_screen_state.free_clusters == 0 || save_screen_state.free_clusters != SaveCard_GetFreeClusters(save_screen_state.selected_card))) ||
          (save_screen_state.list_step == 2 && save_screen_state.free_clusters != SaveCard_GetFreeClusters(save_screen_state.selected_card))) {
          save_screen_state.free_clusters = 0;
@@ -8320,7 +8616,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
              if (MENU_SCREEN_SAVES(&save_screen_state)->save_state[i] != 1) {
                  switch (i) {
                  case 0:
-@@ -6030,44 +6344,69 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6030,44 +6367,70 @@ static void SaveScreen_UpdateSaveList(void) {
          }
      }
  
@@ -8369,6 +8665,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
 +                   Menu_UpdateSaveList, which points at saves only) */
 +                if (save_screen_state.list_step == -1) {
 +                    MenuPad_PointCursor(save_screen_state.selected_save, MENU_AXIS_VERTICAL);
++                    MenuPad_PointJumps();
 +                    MenuPad_PointLine(slot, data_parts[i].xyz0.X, data_parts[i].xyz0.Y, data_parts[i].xyz1.X,
 +                                      data_parts[i].xyz1.Y);
 +                }
@@ -8401,7 +8698,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
              }
          }
          word.f.mid16 += 0x340;
-@@ -6079,25 +6418,25 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6079,25 +6442,25 @@ static void SaveScreen_UpdateSaveList(void) {
          if (kind == 3) {
              switch (save_screen_state.list_step) {
              case 6:
@@ -8434,7 +8731,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  break;
              }
          } else {
-@@ -6109,14 +6448,18 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6109,14 +6472,18 @@ static void SaveScreen_UpdateSaveList(void) {
              case 10:
              case 11:
              case 20:
@@ -8455,7 +8752,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
          bar.first.f.lo16 = 0x7490;
          bar.first.f.mid16 = save_screen_state.confirm_choice * 0xC0 + 0x80A0;
          bar.first.f.mid24 = 0x5F370;
-@@ -6219,11 +6562,11 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6219,11 +6586,11 @@ static void SaveScreen_UpdateSaveList(void) {
              switch (save_screen_state.list_step) {
              case -1:
                  Sound_PlayMenu(0);
@@ -8470,7 +8767,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                          save_screen_state.list_step = 6;
                          save_screen_state.free_clusters = SaveCard_GetFreeClusters(save_screen_state.selected_card);
                      } else {
-@@ -6241,7 +6584,7 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6241,7 +6608,7 @@ static void SaveScreen_UpdateSaveList(void) {
                      save_screen_state.list_step = 0;
                      PlayTime_Update();
                      Game_WriteSaveImage();
@@ -8479,7 +8776,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                  } else {
                      Sound_PlayMenu(2);
                      save_screen_state.list_step = -1;
-@@ -6284,16 +6627,10 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6284,16 +6651,10 @@ static void SaveScreen_UpdateSaveList(void) {
                  }
              } else if (menu_buttons & PAD_DOWN) {
                  switch (save_screen_state.list_step) {
@@ -8500,7 +8797,7 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                      break;
                  case 6:
                  case 7:
-@@ -6303,16 +6640,10 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6303,16 +6664,10 @@ static void SaveScreen_UpdateSaveList(void) {
                  }
              } else if (menu_buttons & PAD_UP) {
                  switch (save_screen_state.list_step) {
@@ -8521,7 +8818,20 @@ index 1fa1e2e263be3170d4e7d5a334417a1db1053a38..f45e44ed7aac48d9c9e8431555fd20ee
                      break;
                  case 6:
                  case 7:
-@@ -6370,4 +6701,8 @@ static void SaveScreen_UpdateSaveList(void) {
+@@ -6320,6 +6675,12 @@ static void SaveScreen_UpdateSaveList(void) {
+                     save_screen_state.confirm_choice = (save_screen_state.confirm_choice + 1) & 1;
+                     break;
+                 }
++            } else if (save_screen_state.list_step == -1 && (jump = MenuPad_PointJump()) >= 0 && jump < 3 &&
++                       jump != save_screen_state.selected_save) {
++                /* PC: the mouse: straight to the row pointed at (the window's, so it does not move) */
++                Sound_PlayMenu(1);
++                save_screen_state.selected_save = jump;
++                save_screen_state.free_clusters = 0;
+             }
+         }
+     }
+@@ -6370,4 +6731,8 @@ static void SaveScreen_UpdateSaveList(void) {
          }
          break;
      }
