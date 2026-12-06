@@ -233,6 +233,7 @@ editor's vertex colours and light block, scripts.
   for pixel as before, and with no model it is gone (38755 pixels).
 - Items: item_nam.prm and the range tables (item_cmn 0x20, item_wpn 0x90, item_pct 0x40): 89 unnamed rows; names are
   0x0800 + (c - 0x20). Loaded from a mod; their use in the game is not proved.
-- Enemies: an enemy moved onto map 104's starting platform (any type or scale) is found by a script 300-400 units
-  below it, out of view: the platform may be something enemies do not stand on. So the earlier "160% did not show"
-  is not shown to be the scale.
+- Enemies (settled later on 2026-12-06): the "300-400 units below the platform" enemy had been put at z -2600, 100
+  units past the platform's edge, and fell. Put on the platform a Skeleton Soldier stands at its floor (y 710); on
+  the barrels there it stands on them (525) until it walks off; model_scale_percent works (130 against 200).
+  KFTB's compile now warns about walking enemies with no floor under them (kftb_floors.py, KFTB 0747409).
