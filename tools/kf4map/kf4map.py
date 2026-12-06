@@ -249,7 +249,10 @@ class Map:
             self.pieces.append({
                 'index': r, 'model': u16(b, o + 0x30), 'collision_mesh': u16(b, o + 0x32),
                 'position': pos.tolist(), 'rotation': angles.tolist(), 'scale': scale.tolist(),
-                'flags': struct.unpack_from('<Q', b, o + 0x38)[0], 'draw_block': b[o + 0x36], 'light_block': b[o + 0x37],
+                # 0x38: the piece's room (the bit of the visibility blocks it is drawn by); 0x3C: its draw flags (1 late,
+                # 2 mirror, 0x200 water, 0x100 wobble, 0x40000000 hidden, the top bit sky: the draw-list pass)
+                'room': b[o + 0x38], 'flags': struct.unpack_from('<I', b, o + 0x3C)[0],
+                'draw_block': b[o + 0x36], 'light_block': b[o + 0x37],
                 'prop_id': b[o + 0x4E],
                 # Map_PlaceRecordModels: scale, then x, y, z, then the position
                 'matrix': trs(pos, angles, scale, 'zyx'),
