@@ -23,6 +23,15 @@ keeps vertices on the brush planes and texture coordinates texel-exact.
   folder. So the fork holds a C++ reader and writer of the whole format (pieces, PS2 model packets, textures,
   collision), and Holyland is the runtime that proves a written map loads. The cost, accepted: a mod made from an
   original map ships the whole map file (disc content), and two such mods of one map don't combine.
+- **Opening a map shows real models from the first version** (Travis, 2026-12-05), enemies and items included, not
+  stand-in boxes. Enemies and NPCs: `chr/cNNNN.chr` (146 files), the number from the type's `EntityParams.model_number`
+  (chr.prm rows of 0x450, `EntityPool_LoadQueued`); rigged, so a second decoder (`Model_SetUpSkinned`) and a pose
+  from their motions. Map objects: in the map file, same format as the pieces. Items in the world: not traced yet
+  (`map_item_model_kinds`; the menus' `menu/select*/iNNNN.mod` are the inventory's).
+- Textures come as six prebuilt GS upload packets per map (`Map_QueueSlotPacket`): the editor simulates GS memory
+  (uploads, the PSMCT32/PSMT8/PSMT4 layouts, palettes). Holyland's renderer is the reference to check against.
+- A map opens read-only with a warning unless it round-trips (read, write unchanged) byte for byte.
+- First a Python prototype that exports a map to glTF, to prove the decoding; its results become the C++ fork's tests.
 
 ## The map file (`NNN.map` in KF4.DAT, read by `Map_ParseFile`, game/map/map.c)
 
