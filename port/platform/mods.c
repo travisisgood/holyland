@@ -511,8 +511,11 @@ static void apply_files(const char *folder, const char *member_prefix, int depth
             } else if (port_disc_replace_member(member, data, (uint32_t)size)) {
                 fprintf(stderr, "[mods]   %s (%zu bytes)\n", member, size);
                 file_changed(member, mod);
+            } else if (port_disc_add_member(member, data, (uint32_t)size)) { /* a new member: a new map's NNN.map */
+                fprintf(stderr, "[mods]   %s (%zu bytes, added to KF4.DAT)\n", member, size);
+                file_changed(member, mod);
             } else {
-                fprintf(stderr, "[mods]   %s is not a file of KF4.DAT; left out\n", member);
+                fprintf(stderr, "[mods]   %s cannot be added to KF4.DAT (its table is full); left out\n", member);
             }
             free(data);
         }

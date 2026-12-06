@@ -111,7 +111,10 @@ mods/
 
 **`files/`**: any member of `KF4.DAT`, at its path in the archive (the names are listed in the log, or by the
 decomp's `tools/extract_gamedata.py` as `files.txt`). It replaces the member whole, at any size. A file that
-is not in the archive is reported and left out.
+is not in the archive is added to it (`port_disc_add_member`: a row after the table's own, the count raised as the
+game reads the table), which is how a new map comes in: `files/050.map`, a number the disc has not (the game keeps
+the state of maps 0 to 127). The table holds 2047 rows and the disc has 2001, so 46 can be added; past that a file
+is reported and left out. KFTB (King's Field TrenchBroom) makes such maps.
 
 **`text.json`**:
 
