@@ -156,4 +156,19 @@ its 3 spawns as their characters (two skeletons, `chr/c0050.chr`, and an armoure
   50); a new spawn (a copy of spawn 1, the file 0x60 bytes longer) does the same. Spawn id 0 is shared (no id).
 - `edit.py` applies a JSON of edits and writes `mods/<mod>/files/NNN.map`; its output plays the same.
 
-Next: the light block and fog in the preview; check the enemies' and objects' textures against the game's memory.
+**Step 5, the enemies' and objects' textures against the game** (2026-12-06): a GS capture at frame 400 of the
+added-skeleton run, replayed to the moment each uploads its own textures: the skeleton's (chr 50) and the barrel's
+(object model 4) own uploads (133,120 bytes each) equal the game's VRAM, and their textures decode to the same
+131,072 pixels (100%).
+
+**The lighting the preview must do** (`ModelMatrix_BuildDrawMatrices`, program 0x000's `lit_colour`): a piece is drawn
+with light block `record[0x37]` (flag 0x10: the map's current one) and fog block `record[0x36]`. The block's first
+0x40 bytes (rows divided by the model's scale) are the normal matrix: row r holds the r-th component of the three
+lights' directions, so light k's dot is `max(0, row0[k]*n.x + row1[k]*n.y + row2[k]*n.z)`; its last 0x40 bytes are
+the three lights' colours and the ambient: `lit = sum(colour_k * dot_k) + ambient`, the vertex's colour times `lit`
+(capped at 255), then up to 4 point lights added. A model with flag 0x400 (unlit) has no directions and ambient =
+its colour * alpha / 255^2.
+
+The SDK's goal (Travis, 2026-12-06): **KFTB** (King's Field TrenchBroom), a StreetSweeper fork that opens the original
+maps, edits them and compiles the changes back into the game as if they were there on day one; authors new maps and
+connections (a new cave); and defines new entities for unofficial expansions.
