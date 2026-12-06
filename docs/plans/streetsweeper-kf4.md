@@ -237,3 +237,6 @@ editor's vertex colours and light block, scripts.
   units past the platform's edge, and fell. Put on the platform a Skeleton Soldier stands at its floor (y 710); on
   the barrels there it stands on them (525) until it walks off; model_scale_percent works (130 against 200).
   KFTB's compile now warns about walking enemies with no floor under them (kftb_floors.py, KFTB 0747409).
+- Editor view (2026-12-06, KFTB ef1a03d): the pieces' painted vertex colours drawn (model vertex P3UV2C4, glTF COLOR_0
+  at colour / 255 scaled by 255/128 as the GS's modulate), and KF4 models drawn from both sides: the game's strips
+  wind either way (30-45% of triangles face against their normals; the GS never culls), and culling had left holes.
