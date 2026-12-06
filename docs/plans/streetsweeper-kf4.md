@@ -214,3 +214,25 @@ Later the same night:
 Next: new maps (Holyland's mods can only replace KF4.DAT members: a disc-layer change, then the game's tables by map
 number), definitions for map objects and items, custom textures (free VRAM for them), painting by hand, the
 editor's vertex colours and light block, scripts.
+
+2026-12-06, the rest of the night (KFTB 46ccec1 to 3752213):
+- New maps: done earlier (port_disc_add_member, 29c71ca8).
+- Scripts: kf4script turns a map's event scripts into text and back, all 64 maps byte for byte, commands by their
+  names here (script_tables.c; numbered 0-99, 100-199, 200-299) and game variables by block and type
+  (g.story_flags.u8[14]). KFTB writes mNNN.kfs and assembles it back when edited: AddPlayerHp(-37) added to map 104's
+  start script left hp 13 of 50. QLS compiles to it (kftb_qls, with QLS's own parser): a script with a while,
+  continue, repeat and a float compare left hp 18 as computed. A script's SET works left to right in the type of its
+  target (Script_EvalSet), so the compiler keeps floats and whole numbers apart.
+- Light painting: the Paint editor's .qpt (its baked atlas) laid over new geometry's vertex colours.
+- Custom textures: nothing in GS memory is free for good (two frame buffers at 0 and fbp 140, the Z buffer, then the
+  maps' textures from 0x2E40), but each map's packets 0 and 1 upload pages its models never read (10 to 30 of 8 KB).
+  KFTB puts a PNG (256 colours, PSMT8) there through packet 5, which Map_DrawRecords sends just before each map's
+  pieces (and before its late ones). Trap: each packet's first qword is VIF DIRECT n, and n must grow with it. A
+  64x64 checker on a new wall drew as 101157 magenta and 103467 green pixels.
+- Map object kinds: obj.prm's 164 free rows (unplaced, no model, no name); a barrel given a copied kind renders pixel
+  for pixel as before, and with no model it is gone (38755 pixels).
+- Items: item_nam.prm and the range tables (item_cmn 0x20, item_wpn 0x90, item_pct 0x40): 89 unnamed rows; names are
+  0x0800 + (c - 0x20). Loaded from a mod; their use in the game is not proved.
+- Enemies: an enemy moved onto map 104's starting platform (any type or scale) is found by a script 300-400 units
+  below it, out of view: the platform may be something enemies do not stand on. So the earlier "160% did not show"
+  is not shown to be the scale.
