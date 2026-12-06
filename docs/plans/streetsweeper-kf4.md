@@ -172,3 +172,32 @@ its colour * alpha / 255^2.
 The SDK's goal (Travis, 2026-12-06): **KFTB** (King's Field TrenchBroom), a StreetSweeper fork that opens the original
 maps, edits them and compiles the changes back into the game as if they were there on day one; authors new maps and
 connections (a new cave); and defines new entities for unofficial expansions.
+
+## KFTB (2026-12-06, overnight)
+
+The SDK is **KFTB** (King's Field TrenchBroom): D:\KFTB, private GitHub travisisgood/KFTB. Its README says how to set
+up and work; this note keeps the findings.
+
+- The fork: StreetSweeper's editor and the trees its build reaches, from MVQ's committed tree; kftb.exe with settings of
+  its own, King's Field IV the default game, no file associations. Its SDK (sdk/kf4) is this prototype grown up.
+- The workflow: kftb_import.py makes a workspace from the disc (one editor map per game map, every map object, enemy
+  type and item as an FGD class with its model and the game's name, the map's textures as materials, templates);
+  kftb_compile.py writes an edited map back over the disc's into Holyland's mods folder (mod `kftb`); "and play"
+  starts Holyland at the map with a made-up quick save.
+- Proved in Holyland, headless: all 64 maps compile unchanged to the disc's bytes; moved and added enemies (even a type
+  the map never had) spawn and fight; an item whose model only another map has shows where placed (its model and
+  texture data copied in); a hidden piece leaves the draw lists (11 fewer draws); new geometry from brushes is drawn
+  in the map's texture and holds the player (y 650 on a new platform, 710 without).
+- New geometry, what it took: a posed model re-encodes byte for byte (header: triangles, vertices; each block 2n + 9
+  qwords, NLOOP n, unpack 4n; a DMA end tag after the blocks); faces as triangle strips, ADC only where a strip starts
+  inside a block; S/T kept within the 4.12 range by whole repeats; a collision mesh (walls, floors; strip header
+  01 00 48 00 0c 00); a piece record copied from the piece it lies in, for its room (byte 0x38: a piece is drawn when
+  its room's bit is set in the visibility block of the room the player stands in) and its light and fog. Traps:
+  vertices nearer the camera than its near clip are dropped (a test block 110 units away was invisible), and a quick
+  load drops the player onto the floor below the saved spot.
+- Map changes are data: the map's 32 origins (MapLoadRequest: x, y, z, the map) and a piece's bytes 0x3A (which origin
+  standing on it asks for) and 0x39 (the neighbour must be loaded). KFTB has them as keys.
+
+Next: visibility of its own for a new room (a bit and the flag blocks), new maps (Holyland's mods cannot add a KF4.DAT
+member yet), new kinds of entity (definitions, not only placements), the lighting baker and vertex paint, custom
+textures, the editor's preview with vertex colours, light block and fog.
