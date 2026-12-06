@@ -198,6 +198,19 @@ up and work; this note keeps the findings.
 - Map changes are data: the map's 32 origins (MapLoadRequest: x, y, z, the map) and a piece's bytes 0x3A (which origin
   standing on it asks for) and 0x39 (the neighbour must be loaded). KFTB has them as keys.
 
-Next: visibility of its own for a new room (a bit and the flag blocks), new maps (Holyland's mods cannot add a KF4.DAT
-member yet), new kinds of entity (definitions, not only placements), the lighting baker and vertex paint, custom
-textures, the editor's preview with vertex colours, light block and fog.
+Later the same night:
+- Rooms: a room's number is both the flag block chosen while the player stands in it and its bit in every block, so a
+  new room is a new block (its bits the rooms it sees) plus its bit in the blocks of the rooms that see it. Proved: a
+  new room that sees only room 0 hides the old walls (207,037 pixels) and keeps what it was told it sees.
+- Light for new geometry: faces cut to 160-unit cells, each vertex inheriting the nearest original painted colours
+  (the new pillar's mean (19, 25, 24) beside walls of (18, 22, 20); plain shading gave (23, 30, 29)); kf4_light
+  entities add pools ((24, 29, 25) with an orange one in front).
+- Enemy definitions: chr.prm's 269 rows, 95 free (no model, placed by no map); a new kind is a free row copied from a
+  type, then fields. A plain copy of the skeleton in row 26 plays exactly as the skeleton; triple hit points too;
+  at 160% scale it did not show at the spot tested (between a barrel and a wall): open.
+- The editor draws no vertex colours (TrenchBroom's model vertex is position and UV, shared by every loader), so the
+  importer tints each block's texture by its mean painted colour.
+
+Next: new maps (Holyland's mods can only replace KF4.DAT members: a disc-layer change, then the game's tables by map
+number), definitions for map objects and items, custom textures (free VRAM for them), painting by hand, the
+editor's vertex colours and light block, scripts.
