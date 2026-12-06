@@ -141,4 +141,19 @@ its 3 spawns as their characters (two skeletons, `chr/c0050.chr`, and an armoure
   untextured blocks' 1x1. A sky dome renders white in the export (its vertex colours over a white texture, without
   the game's fog).
 
-Next: the light block and fog in the preview; then the round trip (read, write unchanged, byte for byte).
+**Step 4, the round trip and the first edits Holyland plays** (`kf4write.py`, `edit.py`):
+- The layout after the tables: 16 bytes of item roll thresholds, then the sections back to back, always in this
+  order: piece models, piece collision, object models, skinned object models, object collision, object motions, item
+  models, script, texture packets, sound bank (an empty one has offset 0; header 0x00 is the file's size). All 64 maps
+  follow it.
+- Only the sound bank holds offsets from the file's start (its words 1 and 3); the script's labels are from the
+  script's top, the rest is relative to its own section. The writer moves those two words with the bank.
+- All 64 maps (255 MB) come back byte for byte. Moving spawn 1 changes only its position bytes; adding a spawn and
+  removing an object shifts every section by exactly the difference, each section's bytes the same.
+- Holyland, headless at map 104's start (the map tour's quick save): moving the barrel the view faces (objects 12
+  and 24) 300 units changes only the barrel's pixels; skeleton spawn 1 moved in front of the player walks into view
+  by frame 400 and kills the idle player (the state log's hp 50 -> 0 at about game frame 200; without the mod hp stays
+  50); a new spawn (a copy of spawn 1, the file 0x60 bytes longer) does the same. Spawn id 0 is shared (no id).
+- `edit.py` applies a JSON of edits and writes `mods/<mod>/files/NNN.map`; its output plays the same.
+
+Next: the light block and fog in the preview; check the enemies' and objects' textures against the game's memory.
