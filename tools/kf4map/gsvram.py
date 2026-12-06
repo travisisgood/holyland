@@ -79,16 +79,27 @@ class Vram:
         return other
 
     def replay_texture_data(self, data, start):
-        """a model's own texture data (ModelInstance.texture_data: a size, then a DMA tag and VIF codes whose
-        DIRECT carries GIF packets): the GIF packets replayed"""
-        q = start + 0x10
-        while q < start + 0x80:
-            w = struct.unpack_from('<I', data, q)[0]
-            if (w >> 24) & 0x7E == 0x50:  # DIRECT / DIRECTHL
-                gif = (q + 4 + 15) // 16 * 16
-                return self.replay_gif(data, gif, w & 0xFFFF)
-            q += 4
-        raise ValueError(f'no DIRECT in the texture data at {start:#x}')
+        """a model's own texture data (ModelInstance.texture_data: its size first, then a table of textures, each a
+        DMA/VIF-wrapped image upload and a palette upload): every upload in it replayed. An upload is found by its
+        GIF tag (PACKED, 4 A+D registers) whose first register is BITBLTBUF, and replayed with the IMAGE tag after
+        it. Returns how many uploads ran."""
+        size, count = struct.unpack_from('<i', data, start)[0], 0
+        for q in range(start + 0x10, start + size - 0x20, 16):
+            lo, hi = struct.unpack_from('<QQ', data, q)
+            regs = field(lo, 0, 15)
+            if not (1 <= regs <= 8 and field(lo, 58, 2) == 0 and field(lo, 60, 4) == 1 and hi == 0xE):
+                continue
+            addrs = [struct.unpack_from('<Q', data, q + 0x18 + i * 16)[0] for i in range(regs)]
+            if 0x50 not in addrs or 0x53 not in addrs:
+                continue
+            img = q + 16 + regs * 16  # the IMAGE tag after the registers
+            ilo = struct.unpack_from('<Q', data, img)[0]
+            if field(ilo, 58, 2) != 2:
+                continue
+            count += self.replay_gif(data, q, 1 + regs + 1 + field(ilo, 0, 15))
+        if count == 0:
+            raise ValueError(f'no upload in the texture data at {start:#x}')
+        return count
 
     def _row(self, psm, bp, bw, x, y, count):
         out = (ctypes.c_uint32 * count)()

@@ -15,7 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kf4disc import Disc
-from kf4map import Map, trs
+from kf4map import Map, Character, trs
 from gsvram import Vram, field
 
 Y_UP = np.diag([1.0, -1.0, -1.0, 1.0])
@@ -102,19 +102,23 @@ class Exporter:
         return self.materials[key]
 
     def part_mesh(self, key, part):
+        return self.blocks_mesh(key, [(blk, None) for blk in part.blocks])
+
+    def blocks_mesh(self, key, blocks):
+        """a mesh of blocks, each with its vertices' positions (None: the block's own)"""
         if key in self.meshes:
             return self.meshes[key]
         prims = []
-        for blk in part.blocks:
+        for blk, posed in blocks:
             tris = blk.triangles()
             if not tris:
                 continue
             v = blk.vertices
-            pos = np.array([p for p, n, uv, c, f in v], np.float32)
-            nrm = np.array([n for p, n, uv, c, f in v], np.float32)
+            pos = np.array(posed if posed is not None else [x[0] for x in v], np.float32)
+            nrm = np.array([x[1] for x in v], np.float32)
             nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-6)
-            uv = np.array([t for p, n, t, c, f in v], np.float32)
-            col = np.clip(np.array([c for p, n, uv, c, f in v], np.float32) / 128.0, 0, 1)
+            uv = np.array([x[2] for x in v], np.float32)
+            col = np.clip(np.array([x[3] for x in v], np.float32) / 128.0, 0, 1)
             idx = np.array(tris, np.uint32).reshape(-1)
             g = self.glb
             prims.append({'attributes': {
@@ -129,6 +133,17 @@ class Exporter:
         self.glb.j['meshes'].append({'name': key, 'primitives': prims})
         self.meshes[key] = len(self.glb.j['meshes']) - 1
         return self.meshes[key]
+
+    def skinned(self, name, model, motion, matrix, key, extras, parent, texture_source):
+        """a skinned model posed at its motion's first keys, as one mesh in the model's space; its own texture data
+        (texture_source: the file and offset) replayed over the map's VRAM first"""
+        if key not in self.meshes:
+            self.vram_now = self.vram.copy()
+            self.vram_now.replay_texture_data(*texture_source)
+            self.blocks_mesh(key, model.posed_vertices(motion))
+            self.vram_now = self.vram
+        mesh = self.meshes[key]
+        return self.glb.node(name, matrix, mesh, extras=extras, parent=parent)
 
     def model(self, name, model, matrix, key, extras, parent):
         n = self.glb.node(name, Y_UP @ matrix if parent is None else matrix, extras=extras, parent=parent)
@@ -161,9 +176,22 @@ def main():
                      {k: v for k, v in pc.items() if k != 'matrix'}, pieces)
     objects = glb.node('map objects', Y_UP)
     skipped_objects = 0
+    obj_prm = disc.member('param/obj.prm')
     for ob in m.objects:
-        if ob['model'] < len(m.plain_object_models):
-            mat = trs(np.array(ob['position']), np.array(ob['rotation']), np.array(ob['scale']), 'zyx')
+        # the object's definition (param/obj.prm, MapObjectUnk04): its first word's 0x100 says skinned, 0x200 that it
+        # has motions; its model_index 0xFFFF: no model (Map_BuildModels)
+        word = struct.unpack_from('<I', obj_prm, ob['def_index'] * 0x80)[0]
+        has_model = struct.unpack_from('<H', obj_prm, ob['def_index'] * 0x80 + 4)[0] != 0xFFFF
+        ob['definition'] = {'kind': word & 0xFF, 'skinned': bool(word & 0x100), 'motions': bool(word & 0x200)}
+        mat = trs(np.array(ob['position']), np.array(ob['rotation']), np.array(ob['scale']), 'zyx')
+        if not has_model:
+            skipped_objects += 1
+        elif word & 0x100 and ob['model'] < len(m.skinned_object_models):
+            model = m.skinned_object_models[ob['model']]
+            motion = m.object_motions[ob['motion']][0] if word & 0x200 and ob['motion'] < len(m.object_motions)                 and m.object_motions[ob['motion']] else None
+            ex.skinned(f"object {ob['index']}", model, motion, mat, f"skinned_object_model{ob['model']}_{ob['motion']}",
+                       ob, objects, (m.data, model.texture_data))
+        elif not word & 0x100 and ob['model'] < len(m.plain_object_models):
             model = m.plain_object_models[ob['model']]
             key = f"object_model{ob['model']}"
             if key not in ex.meshes_done:
@@ -174,13 +202,35 @@ def main():
             ex.vram_now = vram
         else:
             skipped_objects += 1
+    # the enemies and people: each spawn's type (param/chr.prm rows of 0x450, model_number first) names its
+    # chr/cNNNN.chr; placed as ModelMatrix_Build places an entity (scale, then z, x, y, then the position), posed at
+    # its first motion's first keys
+    spawns = glb.node('spawns', Y_UP)
+    chr_prm, characters, missing = disc.member('param/chr.prm'), {}, 0
+    for sp in m.spawns:
+        number = struct.unpack_from('<H', chr_prm, sp['type_id'] * 0x450)[0]
+        sp['chr'] = number
+        name = f'chr/c{number:04d}.chr'
+        if number == 0xFFFF or name not in disc.members:
+            missing += 1
+            glb.node(f"spawn {sp['index']} (no model)", trs(np.array(sp['position']), np.zeros(3), np.ones(3), 'yxz'),
+                     extras=sp, parent=spawns)
+            continue
+        if number not in characters:
+            characters[number] = Character(disc.member(name))
+        ch = characters[number]
+        scale = np.array(sp['scale']) if any(sp['scale']) else np.ones(3)
+        mat = trs(np.array(sp['position']), np.array(sp['rotation']), scale, 'yxz')
+        ex.skinned(f"spawn {sp['index']} (chr {number})", ch.model, ch.motions[0] if ch.motions else None, mat,
+                   f'chr{number}', sp, spawns, (ch.data, ch.texture_data))
     glb.write(os.path.join(a.out, f'map{a.map:03d}.glb'))
     with open(os.path.join(a.out, f'map{a.map:03d}.json'), 'w') as f:
         json.dump({'map': a.map, 'header': m.header, 'light_blocks': m.light_blocks,
                    'pieces': [{k: v for k, v in p.items() if k != 'matrix'} for p in m.pieces],
                    'objects': m.objects, 'spawns': m.spawns, 'items': m.items}, f, indent=1)
     print(f'map {a.map:03d}: {len(m.pieces)} pieces, {len(m.record_models)} piece models, {len(m.objects)} objects '
-          f'({skipped_objects} not drawn yet), {len(m.spawns)} spawns, {len(m.items)} items; {transfers} texture '
+          f'({skipped_objects} without a model), {len(m.spawns)} spawns ({len(characters)} characters, {missing} '
+          f'without a model), {len(m.items)} items (not drawn yet); {transfers} texture '
           f'uploads, {len(ex.materials)} textures, {len(glb.j["meshes"])} meshes')
     for p in ex.problems:
         print('  ', p)

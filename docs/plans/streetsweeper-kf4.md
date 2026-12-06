@@ -95,8 +95,8 @@ Not settled: a properly ray-traced occlusion was not tried; 36% of seams don't m
 
 ## Progress
 
-**2026-12-05, prototype step 1** (`tools/kf4map/`): map 104 exports to glTF: 18 pieces, 59 of 90 map objects (the 31
-rigged ones need the skinned decoder), 23 textures, 60 meshes, with its spawns, items, objects and light blocks as
+**2026-12-05, prototype step 1** (`tools/kf4map/`): map 104 exports to glTF: 18 pieces, 59 of 90 map objects (the other
+31 have no model: their definition's model_index is 0xFFFF), 23 textures, 60 meshes, with its spawns, items, objects and light blocks as
 JSON. Checked:
 - Textures: every map uploads to the same addresses (0x2E40, 0x3540, 0x3C40, 0x3D40 on 102-106), so a frame's
   starting VRAM holds a mix. Replaying a GS capture (map tour at map 104) to the moment the game uploads 104's
@@ -108,4 +108,20 @@ JSON. Checked:
   game's colour cast is the light block and fog, not applied yet.
 - A barrel (object model 4) is a body, a flat shadow disc and 18 fragments at scale 0 until it breaks.
 
-Next: the skinned decoder (`Model_SetUpSkinned`) for rigged map objects and enemies (`chr/cNNNN.chr`), then items.
+**Step 2, rigged models**: map 104 now exports all 59 objects with a model (8 of them rigged: 7 doors and a switch) and
+its 3 spawns as their characters (two skeletons, `chr/c0050.chr`, and an armoured knight, `c0121`), 32 textures:
+- Rigged or not is the object definition's flag (`obj.prm` word 0x100; 0x200: it has motions), not the model number.
+- A skinned block (what program 0x280 is given): A+D with TEX0 at 0x30, the strip's GIF tag at 0x90, vertices from 0xB0
+  as four float qwords (position; normal, w's low 16 bits the ADC; S T Q and w, whose low 16 bits pick the part's
+  matrix (0) or its parent's; colour, 0x80 = 1.0). The first qword is a DMA tag: the next block is (QWC + 1) * 16 on.
+- The bones come from the motion, not the model: each part's motion record has its first child and next sibling,
+  and `Model_MultiplyChildMatrices` multiplies them by the part's matrix in part order. The pose is the first
+  motion's first keys (rotation, position, scale vectors), the root's offset and turn left out.
+- A spawn's type names its character file through `param/chr.prm` (rows of 0x450, `model_number` first); it is placed
+  as `ModelMatrix_Build` places an entity (scale, then z, x, y, then the position).
+- A model's texture data is a table of textures, each an image upload and a palette upload: all are replayed
+  (the first version replayed one, and three of the knight's four textures came out black).
+- Not checked against the game's memory: the characters' and objects' own textures (their uploads happen when they
+  are drawn; the map tour's view at 104 shows none of them). They decode coherent, none flat.
+
+Next: items lying in the world (`map_item_model_kinds`), then the light block and fog in the preview.

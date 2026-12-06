@@ -29,18 +29,21 @@ def trs(pos, angles, scale, order):
 
 class Block:
     """one ModelPartData block: a GS setup (its TEX0 names the texture) and a triangle strip's vertices"""
-    def __init__(self, b, d):
+    def __init__(self, b, d, stride_extra=1):
         self.length = u16(b, d)
+        self.stride = (self.length + stride_extra) * 16  # posed models (length + 1) * 16, skinned length * 16
         self.tex0 = struct.unpack_from('<Q', b, d + 0x40)[0]
         n = s32(b, d + 0x70) & 0x7FFF
         self.vertices = []
-        if 0x90 + n * 0x20 <= (self.length + 1) * 16:
+        if 0x90 + n * 0x20 <= max(self.stride, (self.length + 1) * 16):
             for v in range(n):
                 q = d + 0x90 + v * 0x20
-                x, y, z, between, nx, ny, nz, flags, tu, tv = struct.unpack_from('<4h3hHhh', b, q)
+                x, y, z, between, nx, ny, nz, flags, tu, tv, w14, w16 = struct.unpack_from('<4h3hHhhhH', b, q)
                 r, g, bl, a = struct.unpack_from('<4h', b, q + 0x18)
+                # w16: ST's w; on a skinned model's vertex it picks the matrix (program 0x280: 0 the part's, else
+                # its parent's)
                 self.vertices.append(((x, y, z), (nx / 4096, ny / 4096, nz / 4096), (tu / 4096, tv / 4096),
-                                      (r, g, bl, a), flags))
+                                      (r, g, bl, a), flags, w16))
 
     def triangles(self):
         """the strip's triangles, each as the GS draws it: a vertex with ADC (0x8000) set does not draw the triangle
@@ -90,21 +93,154 @@ def model_run(b, offset, count, textured=False):
     return out
 
 
+class SkinnedBlock(Block):
+    """a skinned model's block (what Model_DrawSkinned hands VU1 program 0x280): an A+D packet with TEX0 at 0x30,
+    the strip's GIF tag at 0x90 (NLOOP vertices; a second-pass tag after it), then from 0xB0 each vertex as four
+    float qwords (vu1_hle_280.c): position; normal, its w's low 16 bits ORed into XYZF2 (0x8000: ADC); S, T, Q and
+    w, whose low 16 bits pick the matrix (0: the part's, else its parent's); colour"""
+    def __init__(self, b, d):
+        self.length = u16(b, d)
+        # the first qword is a DMA tag (QWC = length); the next block starts after its qwords (the length * 16 of
+        # Model_SetUpSkinned's walk is dead code: nothing reads where it ends)
+        self.stride = (self.length + 1) * 16
+        self.tex0 = struct.unpack_from('<Q', b, d + 0x30)[0]
+        n = s32(b, d + 0x90) & 0x7FFF
+        self.vertices = []
+        if 0xB0 + n * 0x40 > self.stride:
+            raise ValueError(f'skinned block at {d:#x}: {n} vertices do not fit in {self.stride:#x} bytes')
+        for v in range(n):
+            q = d + 0xB0 + v * 0x40
+            x, y, z, _ = struct.unpack_from('<4f', b, q)
+            nx, ny, nz = struct.unpack_from('<3f', b, q + 0x10)
+            flags = struct.unpack_from('<I', b, q + 0x1C)[0] & 0xFFFF
+            st, tt = struct.unpack_from('<2f', b, q + 0x20)
+            sel = struct.unpack_from('<I', b, q + 0x2C)[0] & 0xFFFF
+            r, g, bl, a = struct.unpack_from('<4f', b, q + 0x30)
+            self.vertices.append(((x, y, z), (nx, ny, nz), (st, tt), (r, g, bl, a), flags, sel))
+
+
+class SkinnedModel:
+    """a ModelFile (Model_SetUpSkinned): parts with a parent each and no pose of their own (a motion poses them);
+    a vertex moves with its part or with the part's parent (two-matrix rigid skinning, program 0x280)"""
+    def __init__(self, b, base):
+        self.size = s32(b, base)
+        self.parts = []
+        for p in range(u16(b, base + 4)):
+            pp = base + 0x210 + p * 0x10
+            doff, count, slot, parent = s32(b, pp), u16(b, pp + 4), b[pp + 6], struct.unpack_from('<b', b, pp + 7)[0]
+            blocks, d = [], base + doff
+            for _ in range(count):
+                blk = SkinnedBlock(b, d)
+                blocks.append(blk)
+                d += blk.stride
+            self.parts.append({'parent': parent if 0 <= parent < 0x7F else -1, 'slot': slot, 'blocks': blocks})
+
+    def pose(self, motion):
+        """each part's matrix in the model's space at the motion's first keys (Motion_MixFirstKeys, then
+        ModelMatrix_BuildPartLocal with the root's offset and turn left out, as Entity_UpdatePartMatrices does,
+        then each child times its parent)"""
+        # the bones: Model_MultiplyChildMatrices, part by part, multiplies a part's child and the child's siblings by
+        # the part's matrix (the motion's child and sibling links); the model file's parent is only the skinning's
+        bone_parent = [-1] * len(self.parts)
+        if motion is not None:
+            for p, (child, _) in enumerate(motion.links):
+                c, seen = child, 0
+                while c and c < len(self.parts) and seen < 64:
+                    bone_parent[c] = p
+                    c = motion.links[c][1] if c < len(motion.links) else 0
+                    seen += 1
+        world = [None] * len(self.parts)
+        for i, part in enumerate(self.parts):
+            pos, ang, scl = np.zeros(3), np.zeros(3), np.ones(3)
+            if motion is not None and i < len(motion.first_keys) and motion.first_keys[i] is not None:
+                pos, ang, scl = motion.first_keys[i]
+            if i == 0:
+                pos, ang = np.zeros(3), np.zeros(3)
+            world[i] = trs(pos, ang, scl, 'yzx')
+        for i in range(len(self.parts)):  # in part order, as the game does: a parent's matrix is final first
+            for c in range(len(self.parts)):
+                if bone_parent[c] == i:
+                    world[c] = world[i] @ world[c]
+        return world
+
+    def posed_vertices(self, motion):
+        """(block, [vertex positions in model space]) for every block, at the motion's first keys"""
+        world = self.pose(motion)
+        out = []
+        for i, part in enumerate(self.parts):
+            own, parent = world[i], world[part['parent']] if part['parent'] >= 0 else world[i]
+            for blk in part['blocks']:
+                pts = [((parent if v[5] else own) @ np.array([*v[0], 1.0]))[:3] for v in blk.vertices]
+                out.append((blk, pts))
+        return out
+
+
+class Motion:
+    """one MotionData: per part its keys (MotionKey, 0x12 bytes) into the motion's vectors"""
+    def __init__(self, b, base):
+        self.size = s32(b, base)
+        vectors = base + s32(b, base + 4)
+        self.frame_count, part_count = u16(b, base + 0x0C), b[base + 0x0E]
+        self.first_keys, self.links = [], []
+        for p in range(part_count):
+            pl = base + 0x10 + p * 0x10
+            count, keys = b[pl], struct.unpack_from('<I', b, pl + 8)[0]
+            self.links.append((b[pl + 3], b[pl + 4]))  # the part's first child and its next sibling, 0: none
+            if count == 0 or keys == 0:
+                self.first_keys.append(None)
+                continue
+            k = base + keys
+            vec = lambda i: np.array(struct.unpack_from('<3f', b, vectors + i * 12), float)
+            self.first_keys.append((vec(u16(b, k + 4)), vec(u16(b, k + 0x0A)), vec(u16(b, k + 0x10))))
+
+
+def motion_file(b, base):
+    """a MotionFile (ModelMotion_LoadFile): its motions, and where the file ends"""
+    count = struct.unpack_from('<I', b, base + 4)[0]
+    cur, motions = base + 0x10 + count * 0x10, []
+    for _ in range(count):
+        m = Motion(b, cur)
+        motions.append(m)
+        cur += m.size
+    return motions, cur
+
+
+class Character:
+    """a chr/cNNNN.chr type file (EntityPoolData): the skinned model, its motions and its own texture data"""
+    def __init__(self, b):
+        self.data = b
+        self.model = SkinnedModel(b, s32(b, 4))
+        self.motions, _ = motion_file(b, s32(b, 8))
+        self.texture_data = s32(b, 0x0C)
+
+
 class Map:
     def __init__(self, data, number):
         b = self.data = data
         self.number = number
         h = self.header = {
             'record_models_offset': s32(b, 0x04), 'record_collision_offset': s32(b, 0x08),
-            'object_model_offset': s32(b, 0x0C), 'skinned_object_model_offset': s32(b, 0x10),
+            'object_model_offset': s32(b, 0x0C), 'skinned_object_model_offset': s32(b, 0x10), 'object_motion_offset': s32(b, 0x18),
             'packet_table_offset': s32(b, 0x24), 'record_model_count': u16(b, 0x2C),
             'plain_object_model_count': u16(b, 0x30), 'skinned_object_model_count': u16(b, 0x32),
+            'object_motion_count': u16(b, 0x36),
             'record_count': u16(b, 0x3C), 'flag_block_count': u16(b, 0x3E), 'object_count': u16(b, 0x40),
             'spawn_count': u16(b, 0x42), 'item_count': u16(b, 0x44), 'script_offset': s32(b, 0x4C),
             'fog_colour': list(b[0x50:0x53]), 'player_start': list(struct.unpack_from('<4f', b, 0x60)),
         }
         self.record_models = model_run(b, h['record_models_offset'], h['record_model_count'])
         self.plain_object_models = model_run(b, h['object_model_offset'], h['plain_object_model_count'], True)
+        self.skinned_object_models, cur = [], h['skinned_object_model_offset']
+        for _ in range(h['skinned_object_model_count']):
+            mdl = SkinnedModel(b, cur)
+            cur += mdl.size
+            mdl.texture_data = cur
+            cur += s32(b, cur)
+            self.skinned_object_models.append(mdl)
+        self.object_motions, cur = [], h['object_motion_offset']
+        for _ in range(h['object_motion_count']):
+            motions, cur = motion_file(b, cur)
+            self.object_motions.append(motions)
 
         self.pieces = []
         for r in range(h['record_count']):
