@@ -246,3 +246,25 @@ editor's vertex colours and light block, scripts.
   98, 99 (func_00112BD0; measured exactly on 104 and 105). A GS capture's native draws (light_dir, light_col, fog,
   points per draw; parsed by KF4GS_ND_DRAWS) proved map 104's 21 piece draws use exactly the blocks KFTB assigns.
   Missing: effects' point lights (fires add warm light to nearby pieces).
+
+**New models of their own: Quake's shotgun, shells and dog** (2026-12-06, KFTB 7fe732d, fd1dd64, 879fa31; the
+round trip of new items and enemies, sdk/examples/quake_items, the player's Quake read into the workspace only):
+- Items lying in the world: an OBJ and an 8-bit PNG become a posed model and texture data at the items' GS places
+  (0x3B40, palette 0x3EC0; the writer gives the Bolt's own texture data back byte for byte). Shells (item 148, a
+  Bolt copy) and a Shotgun (213, a Crossbow copy) draw in their textures beside map 104's start; the Shells are
+  picked up (the bag 0 -> 1). A new record had kept its template's 90 degrees about x (a crossbow's), standing
+  the gun on end: a new record now turns only as its keys say.
+- In the hands: item_arm/iNNNN.arm is a skinned model on the weapon's skeleton (the arms copy its pose part by
+  part), its motions and texture. KFTB keeps copy_of's skeleton and motions and puts the OBJ on its body part,
+  placed at the draw_ready_frame pose (motion keys at a frame); points 0 and 1 are the shot's base and tip. The
+  held offset (item_wpn 0x87-0x89) moves the arms too, 20 units is a lot that near the eye. The shotgun fires
+  Shells (ammo_item_index 0x62; 3 shots, 10 -> 7).
+- Enemies: chr/cNNNN.chr keeps copy_of's skeleton, motions and behaviour; the mesh is bound by shape (each vertex
+  the bone of copy_of's nearest vertex after both bounding boxes are made one). Quake's dog on the Critter (chr 12)
+  walks on four legs; on the Salamander (chr 16) it reared, its motions climb. A Critter's spawn starts dormant in
+  the ground until the player is within wake_distance.
+- The launcher's installed build (2026-12-03) drops files the disc lacks ("not a file of KF4.DAT; left out"): new
+  maps, item_arm and chr files need a build with port_disc_add_member (out/win/kf4.exe of 2026-12-06 has it);
+  quick-loading straight into new map 050 crashed for that reason.
+- Not done: the menus' models (menu/select2 and menu/equip iNNNN.mod, a LinkFile; a missing one shows i0000), the
+  editor's preview of the new models, a dog skeleton of its own.
