@@ -250,11 +250,13 @@ int port_item_categories(void);
    "Weapon Level UP: Moonlight Sword Lv 2"...) (settings.json's mods.detailed_notices, the player menu's Gameplay tab;
    off by default). Read by the patched ui/message.c. */
 int port_detailed_notices(void);
-/* port_xp_bar(), port_weapon_bar(): 1 while the HUD shows, at the bottom right, a bar of the experience gained toward
-   the next level, and one of the weapon in hand's uses toward its next level (settings.json's mods.xp_bar and
-   mods.weapon_bar, the player menu's Interface tab; off by default). Read by game/progress_bars.c. */
+/* port_xp_bar(), port_weapon_bar(), port_magic_bar(): 1 while the HUD shows, at the bottom right, a bar of the
+   experience gained toward the next level, one of the weapon in hand's uses toward its next level, and one of the
+   equipped spell's counted uses toward its next (settings.json's mods.xp_bar, mods.weapon_bar and mods.magic_bar,
+   the player menu's Interface tab; off by default). Read by game/progress_bars.c. */
 int port_xp_bar(void);
 int port_weapon_bar(void);
+int port_magic_bar(void);
 /* port_instant_smith(): 1 while the smith's restoring and upgrading are done at once: the item is not left with him
    (nor taken off), so there is nothing to come back for, and he asks gold in place of the wait (settings.json's
    mods.instant_smith, the Gameplay page; off by default). Items left with him before keep their wait. */

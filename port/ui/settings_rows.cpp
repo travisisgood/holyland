@@ -1270,6 +1270,13 @@ void set_weapon_bar(int on) {
     port_settings.weapon_bar = port_options.weapon_bar = on;
     changed();
 }
+int get_magic_bar() {
+    return port_options.magic_bar != 0;
+}
+void set_magic_bar(int on) {
+    port_settings.magic_bar = port_options.magic_bar = on;
+    changed();
+}
 int get_instant_smith() {
     return (gameplay_on() ? port_options.instant_smith : port_settings.instant_smith) != 0;
 }
@@ -1903,6 +1910,10 @@ const SettingRow interface_rows[] = {
     {"Weapon Level Bar", "A bar at the bottom right of the screen: the level of the weapon in your hand, and how far "
      "its use has brought it toward the next. A weapon goes up a level after 180 and 480 uses.", RowKind::toggle,
      on_off, {}, get_weapon_bar, set_weapon_bar},
+    {"Magic Level Bar", "A bar at the bottom right of the screen: the spell you have equipped, its level, and how far "
+     "its use has brought it toward the next. A spell goes up a level after 50 and 150 counted uses: an attack spell "
+     "counts when it hits, a healing spell when you are hurt, and most spells cast from the item menu count three.",
+     RowKind::toggle, on_off, {}, get_magic_bar, set_magic_bar},
     {"Map", "", RowKind::heading},
     {"Automap",
      "A map of where you have been, kept with each save. Opened by its key (M unless changed); the game waits while "

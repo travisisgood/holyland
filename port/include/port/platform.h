@@ -197,10 +197,12 @@ typedef struct {
     /* notices say what changed (port_detailed_notices()); settings.json's mods.detailed_notices, off by default (no
        command-line switch) */
     int detailed_notices;
-    /* the HUD's experience and weapon level bars at the bottom right (port_xp_bar(), port_weapon_bar(),
-       game/progress_bars.c); settings.json's mods.xp_bar and mods.weapon_bar, off by default (no command-line switch) */
+    /* the HUD's experience, weapon level and magic level bars at the bottom right (port_xp_bar(), port_weapon_bar(),
+       port_magic_bar(), game/progress_bars.c); settings.json's mods.xp_bar, mods.weapon_bar and mods.magic_bar, off
+       by default (no command-line switch) */
     int xp_bar;
     int weapon_bar;
+    int magic_bar;
     /* the smith restores and upgrades at once (port_instant_smith()); settings.json's mods.instant_smith, off by default */
     int instant_smith;
     /* how much faster an enemy's attack turns at you before it strikes (port_attack_tracking_scale()): in hundredths,

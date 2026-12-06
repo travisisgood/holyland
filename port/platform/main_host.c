@@ -414,6 +414,7 @@ static void parse_options(int argc, char **argv) {
     port_options.detailed_notices = 0; /* (the same) */
     port_options.xp_bar = 0;           /* (the same) */
     port_options.weapon_bar = 0;       /* (the same) */
+    port_options.magic_bar = 0;        /* (the same) */
     port_options.instant_smith = 0;
     port_options.attack_tracking = 100; /* (the PS2's) */
     port_options.sidestep_room = 100; /* (the PS2's) */
