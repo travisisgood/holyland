@@ -240,3 +240,9 @@ editor's vertex colours and light block, scripts.
 - Editor view (2026-12-06, KFTB ef1a03d): the pieces' painted vertex colours drawn (model vertex P3UV2C4, glTF COLOR_0
   at colour / 255 scaled by 255/128 as the GS's modulate), and KF4 models drawn from both sides: the game's strips
   wind either way (30-45% of triangles face against their normals; the GS never culls), and culling had left holes.
+- Editor light and fog (KFTB 134fc71): the light and fog blocks as worldspawn keys (editable, compiled back) and
+  each entity's blocks; the model shader lights as vu1_000's lit_colour with the mesh's own normals (VU1 never turns
+  them) and fogs as the GS. The draw state's ambient is the file's times 1.3 but in maps 0, 2, 4, 13, 21, 27, 30, 42,
+  98, 99 (func_00112BD0; measured exactly on 104 and 105). A GS capture's native draws (light_dir, light_col, fog,
+  points per draw; parsed by KF4GS_ND_DRAWS) proved map 104's 21 piece draws use exactly the blocks KFTB assigns.
+  Missing: effects' point lights (fires add warm light to nearby pieces).
