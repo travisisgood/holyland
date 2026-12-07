@@ -27,6 +27,29 @@ void kf4_game_state(char *line, size_t size) {
              player_state.death_timer);
 }
 
+/* The live entities, for the same log when KF4_LOG_ENTITIES is set: each one's chr.prm row, place, hit points,
+   AI state and distance to the player ("ents n: row@x,y,z hp s d; ..."). What a test reads to see an enemy act. */
+#include "entity/entity.h"
+extern Entity *active_entities_head;
+extern char *entity_params;
+
+void kf4_entity_state(char *line, size_t size) {
+    size_t used = 0;
+    int n = 0;
+    const Entity *e;
+
+    for (e = active_entities_head; e != NULL && n < 64; e = e->next) {
+        n++;
+    }
+    used += (size_t)snprintf(line, size, "ents %d:", n);
+    for (e = active_entities_head, n = 0; e != NULL && n < 64 && used + 64 < size; e = e->next, n++) {
+        const f32 *pos = (const f32 *)((const char *)e->model + 0xC0);
+        int row = e->params ? (int)(((const char *)e->params - entity_params) / (int)sizeof(EntityParams)) : -1;
+        used += (size_t)snprintf(line + used, size - used, " %d@%.0f,%.0f,%.0f hp%u s%d d%.0f;", row, pos[0], pos[1],
+                                 pos[2], (unsigned)e->hit_points, (int)e->state, e->distance_to_player);
+    }
+}
+
 /* The same, as numbers, for the settings overlay's Debug page (port/overlay/overlay.cpp) */
 void kf4_game_readout(PortGameReadout *out) {
     const MapSlot *slot = &map_slots[current_map_slot & 1];

@@ -1242,12 +1242,35 @@ void port_mods_settings_write(void *json) {
     }
 }
 
+/* Item rows the mods bring into use: unused on the disc (item_nam.prm's state 2, bits 18-19 of the word at 0x30) and
+   listed now (state 0 or 1). Game_ReadSaveImage shows them whatever a save says (port_mods_item_added). */
+#define ITEM_ROW_BYTES 0x40
+static unsigned char item_added[ITEM_COUNT];
+
+static void item_states(const unsigned char *rows, uint32_t size, unsigned char *out) {
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        out[i] = (unsigned char)((uint32_t)(i + 1) * ITEM_ROW_BYTES <= size ? (get32(rows + i * ITEM_ROW_BYTES + 0x30) >> 18) & 3
+                                                                            : 2);
+    }
+}
+
+int port_mods_item_added(int item) {
+    return item >= 0 && item < ITEM_COUNT && item_added[item];
+}
+
 void port_mods_open(const char *folder) {
     int i;
+
+    unsigned char disc_states[ITEM_COUNT];
+    uint32_t item_size = 0;
+    unsigned char *rows;
 
     if (mod_count < 0) {
         port_mods_scan(folder);
     }
+    rows = read_member("param/item_nam.prm", &item_size); /* the disc's, before any mod */
+    item_states(rows, rows ? item_size : 0, disc_states);
+    free(rows);
     for (i = 0; i < port_mods_count(); i++) {
         PortMod *m = &mod_list[i];
         char part[2100];
@@ -1279,6 +1302,21 @@ void port_mods_open(const char *folder) {
     }
     if (text_found) {
         apply_text();
+    }
+    rows = read_member("param/item_nam.prm", &item_size); /* as the mods leave it */
+    if (rows != NULL) {
+        unsigned char now[ITEM_COUNT];
+        int added = 0;
+
+        item_states(rows, item_size, now);
+        for (int k = 0; k < ITEM_COUNT; k++) {
+            item_added[k] = disc_states[k] == 2 && now[k] < 2;
+            added += item_added[k];
+        }
+        if (added) {
+            fprintf(stderr, "[mods] %d new items, shown in old saves too\n", added);
+        }
+        free(rows);
     }    fix_disc_text();
 }
 #endif

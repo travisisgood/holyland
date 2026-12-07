@@ -110,6 +110,10 @@ const char *port_mods_find_with(const char *file, const char *member);
 /* 1 when the mod folder of that name ("kf4-retranslation") was applied (not skipped, not missing) */
 int port_mods_active(const char *name);
 
+/* 1 when a mod brings item row `item` into use (unused on the disc, listed now): a save made before the mod holds a 0
+   for its "shown" bit, so Game_ReadSaveImage shows it anyway */
+int port_mods_item_added(int item);
+
 /* Two applied mods that change the same game files or text: the later one's are used, the earlier one's are not
    (port_mods_open logs each file: "[mods]   msg/m0034.tm2 replaces the copy from
    better-signs, which is not used") */

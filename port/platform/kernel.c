@@ -1166,6 +1166,12 @@ static void frame_end(void) {
 
         kf4_game_state(line, sizeof(line));
         port_log("%llu %s", (unsigned long long)vblank_count, line);
+        if (getenv("KF4_LOG_ENTITIES") != NULL) {
+            char ents[4096];
+
+            kf4_entity_state(ents, sizeof(ents));
+            port_log("%llu %s", (unsigned long long)vblank_count, ents);
+        }
         port_host_float_end(mode);
     }
     if (port_options.frames > 0 && vblank_count >= (uint64_t)port_options.frames) {

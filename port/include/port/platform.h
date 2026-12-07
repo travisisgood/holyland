@@ -724,6 +724,7 @@ int port_log_enabled(void);
 
 /* The game's state in one line (game/state_log.c), written to the log once a frame. */
 void kf4_game_state(char *line, size_t size);
+void kf4_entity_state(char *line, size_t size); /* game/state_log.c: the live entities, for KF4_LOG_ENTITIES */
 
 /* ---- The pad (port/sdk/libpad.c) ------------------------------------------------------------ */
 void port_pad_init(void);
