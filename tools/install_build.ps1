@@ -9,7 +9,7 @@ game. This script does the copy and the hash check in a process started outside 
 
   powershell -File tools\install_build.ps1 [-Exe out\win\kf4.exe]
 
-It refuses while REAPER or the game is running (never closes them) and prints INSTALLED OK, BUSY or MISMATCH.
+It refuses while the game is running (never closes it: a running kf4.exe cannot be replaced) and prints INSTALLED OK, BUSY or MISMATCH.
 #>
 param([string]$Exe = "$PSScriptRoot\..\out\win\kf4.exe")
 
@@ -24,7 +24,7 @@ Copy-Item $Exe $staged
 
 # (outside the sandbox, its %LOCALAPPDATA% the real one: every builds\<hash> folder that has a kf4.exe)
 $inner = @"
-if (Get-Process reaper, kf4 -ErrorAction SilentlyContinue) { 'BUSY' | Out-File '$log'; exit }
+if (Get-Process kf4 -ErrorAction SilentlyContinue) { 'BUSY' | Out-File '$log'; exit }
 `$dirs = Get-ChildItem "`$env:LOCALAPPDATA\holyland\builds" -Directory | Where-Object { Test-Path "`$(`$_.FullName)\kf4.exe" }
 if (-not `$dirs) { 'NOBUILDS' | Out-File '$log'; exit }
 `$lines = foreach (`$d in `$dirs) {
@@ -43,6 +43,6 @@ Remove-Item $staged, $log -ErrorAction SilentlyContinue
 
 "want $want"
 $result
-if ($result[0] -eq 'BUSY') { 'BUSY: REAPER or the game is running; nothing installed' ; exit 2 }
+if ($result[0] -eq 'BUSY') { 'BUSY: the game is running; nothing installed' ; exit 2 }
 if ($result[0] -in 'NOBUILDS', 'NORESULT') { "FAILED: $($result[0])"; exit 1 }
 if (($result | Where-Object { $_ -notmatch [regex]::Escape($want) + '$' }).Count -eq 0) { 'INSTALLED OK' } else { 'MISMATCH'; exit 1 }
