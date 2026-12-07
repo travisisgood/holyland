@@ -571,6 +571,69 @@ static void read_text(const char *path, int mod) {
     cJSON_Delete(root);
 }
 
+/* trade.json: what items are worth at the game's trade screens (the six value tables of game/data/data.c,
+   0x17C items each; OpenTrade(N) uses table N and, for N 0-4, trade stock N + 1). A mod's
+     {"tables": {"0": {"213": {"take": 900, "give": 300}}}}
+   sets item 213's values in table 0: take, what it costs to take from the stock list (0: it cannot be taken);
+   give, what it is worth given from what the player owns (0: it cannot be given). Later mods win. The tables
+   are the game's memory, so a save state keeps them as they were when it was made. */
+typedef struct {
+    uint16_t take_value;
+    uint16_t give_value;
+} ModTradeValue;
+extern ModTradeValue trade_values_1[], trade_values_2[], trade_values_3[], trade_values_4[], trade_values_5[],
+    trade_values_6[];
+#define TRADE_TABLES 6
+#define TRADE_ITEMS 0x17C
+
+static void read_trade(const char *path) {
+    ModTradeValue *tables[TRADE_TABLES] = { trade_values_1, trade_values_2, trade_values_3,
+                                            trade_values_4, trade_values_5, trade_values_6 };
+    size_t size = 0;
+    unsigned char *data = read_whole(path, &size, JSON_MAX_BYTES);
+    const cJSON *table;
+    cJSON *root;
+    int set = 0;
+
+    if (data == NULL) {
+        return;
+    }
+    root = cJSON_ParseWithLength((const char *)data, size);
+    free(data);
+    if (root == NULL) {
+        fprintf(stderr, "[mods]   %s is not valid JSON; left out\n", path);
+        return;
+    }
+    cJSON_ArrayForEach(table, cJSON_GetObjectItemCaseSensitive(root, "tables")) {
+        int t = atoi(table->string);
+        const cJSON *item;
+
+        if (t < 0 || t >= TRADE_TABLES) {
+            fprintf(stderr, "[mods]   trade.json: no trade table %s (0-5); left out\n", table->string);
+            continue;
+        }
+        cJSON_ArrayForEach(item, table) {
+            int i = atoi(item->string);
+            const cJSON *take = cJSON_GetObjectItemCaseSensitive(item, "take");
+            const cJSON *give = cJSON_GetObjectItemCaseSensitive(item, "give");
+
+            if (i <= 0 || i >= TRADE_ITEMS) {
+                fprintf(stderr, "[mods]   trade.json: no item %s (1-379); left out\n", item->string);
+                continue;
+            }
+            if (cJSON_IsNumber(take)) {
+                tables[t][i].take_value = (uint16_t)(take->valueint < 0 ? 0 : take->valueint > 0xFFFF ? 0xFFFF : take->valueint);
+            }
+            if (cJSON_IsNumber(give)) {
+                tables[t][i].give_value = (uint16_t)(give->valueint < 0 ? 0 : give->valueint > 0xFFFF ? 0xFFFF : give->valueint);
+            }
+            set++;
+        }
+    }
+    fprintf(stderr, "[mods]   trade.json: %d items' trade values\n", set);
+    cJSON_Delete(root);
+}
+
 /* A member as the disc now holds it (a mod's files/ copy if one replaced it); NULL if missing */
 static unsigned char *read_member(const char *name, uint32_t *size) {
     uint32_t lsn;
@@ -1211,6 +1274,8 @@ void port_mods_open(const char *folder) {
         }
         snprintf(part, sizeof(part), "%s/text.json", m->folder);
         read_text(part, i);
+        snprintf(part, sizeof(part), "%s/trade.json", m->folder);
+        read_trade(part);
     }
     if (text_found) {
         apply_text();

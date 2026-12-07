@@ -21,6 +21,10 @@
 #include "port/host.h"
 #include "port/mods.h"
 #include "port/platform.h"
+
+/* the game's trade value tables (game/data/data.c), which mods.c's trade.json sets: stand-ins here */
+unsigned short trade_values_1[0x17C * 2], trade_values_2[0x17C * 2], trade_values_3[0x17C * 2], trade_values_4[0x17C * 2],
+    trade_values_5[0x17C * 2], trade_values_6[0x17C * 2];
 #include "port/signs.h"
 #include "port/zones.h"
 

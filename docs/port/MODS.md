@@ -107,14 +107,29 @@ mods/
       param/item_nam.prm
       msg/m0010.tm2
     text.json           text in place of the game's own
+    trade.json          what items are worth at the trade screens
 ```
 
 **`files/`**: any member of `KF4.DAT`, at its path in the archive (the names are listed in the log, or by the
 decomp's `tools/extract_gamedata.py` as `files.txt`). It replaces the member whole, at any size. A file that
 is not in the archive is added to it (`port_disc_add_member`: a row after the table's own, the count raised as the
-game reads the table), which is how a new map comes in: `files/050.map`, a number the disc has not (the game keeps
-the state of maps 0 to 127). The table holds 2047 rows and the disc has 2001, so 46 can be added; past that a file
+game reads the table), which is how a new map comes in: `files/090.map`, a number the disc has not. The game has
+room for 128 maps, but its save keeps a map's state (script flags, dead enemies, picked-up items) only for maps 0-44
+and 90-116 (Game_WriteSaveImage), and the disc's maps are 0-44 and 95-116: a new map whose state should last is one
+of 90-94. The table holds 2047 rows and the disc has 2001, so 46 can be added; past that a file
 is reported and left out. KFTB (King's Field TrenchBroom) makes such maps.
+
+**`trade.json`**: the trade screens' value tables (game/data/data.c's `trade_values_1`-`6`; `OpenTrade(N)` uses
+table N, and tables 0-3 sell from `trade_stock_1`-`4`, which scripts can change):
+
+```json
+{ "tables": { "0": { "148": { "take": 40, "give": 10 }, "213": { "take": 900, "give": 300 } } } }
+```
+
+`take` is the gold it costs to take one from the stock list (0: it is not offered), `give` the gold one is worth
+given from what the player owns (0: not taken). Later mods win. An item whose menu state (item_nam.prm) has bit 1
+set is never traded. The tables are the game's memory, set when the mods are read: a save state keeps them as they
+were when it was made.
 
 **`text.json`**:
 
