@@ -97,6 +97,23 @@ KF4_DATA_DIR=<the same data folder> out/launcher-linux/holyland holyland://insta
 The entry's `download.url` must then be a `file://` address. `KF4_OVERLAY_SHOT=shown@1500` pictures the page the
 link opened. Tests: `mod_link_test` (links, signed entries good and bad, the handover file, the lock).
 
+## Scripted entities and the script commands they use
+
+For monsters whose AI is a map script, as KFTB's converted QuakeC (`kftb_qc.py`): an enemy kind of **entity type 95**
+(chr.prm byte 2; the type table's last row, unused by the disc) has no AI of its own (`game/scripted_entity.c`). Its
+set-up starts the script its spawn names as **death script**, with the spawn id as the thread's argument; a hit lowers
+its hit points and nothing more; at 0 it stays, for the script to play its death.
+
+Script commands 260-271 (numbers the disc leaves unused): `EntityWalkMove(id, heading, distance, >moved)` (a step with
+the map collision, all or nothing), `EntityCanSeePlayer(id, eye, player_eye, >seen)`, `GetEntityHp(id, >hp)`,
+`SetEntityFrame(id, animation, frame)` (poses and holds), `EntityFlyMove(id, dx, dy, dz, >on_ground)`,
+`SetScriptFast(on)`, `GetScriptArgument(>value)`, `Floor(x, >r)`, `IntToFloat(i, >x)`, `FloatToInt(x, >i)`,
+`TraceLine(x1, y1, z1, x2, y2, z2, >fraction)`, `PrintFloat(tag, x)` (to `--log`). A **fast** thread
+(`SetScriptFast(1)`) goes on in the same frame while its commands finish as they start; a `Wait` ends its frame. Each
+thread's variables go on past the game's 0x200 bytes to 0xA00 (a PC area: the disc's scripts never reach past 0x1FC).
+Such a thread is no event, so quick saves need not wait for it. `KF4_LOG_ENTITIES=1` adds every live entity's row,
+place, hit points, AI state and distance to the player to `--log` each vblank.
+
 ## What a mod can hold
 
 ```
