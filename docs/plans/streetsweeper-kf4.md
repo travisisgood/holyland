@@ -268,3 +268,13 @@ round trip of new items and enemies, sdk/examples/quake_items, the player's Quak
   quick-loading straight into new map 050 crashed for that reason.
 - Not done: the menus' models (menu/select2 and menu/equip iNNNN.mod, a LinkFile; a missing one shows i0000), the
   editor's preview of the new models, a dog skeleton of its own.
+
+**Music** (2026-12-06, KFTB dbe79d2): a map's music is its header byte 0x70 (MapSlotUnk08.sound_bank_file_index ->
+SoundLoadQueue.bgm_id; ScriptCmd_RequestSoundLoad changes it). snd/bgmNNN.sq/.hd/.bd are Sony's chunked formats
+(modmidi.c, modhsyn.c say how they play); kftb_music writes all 22 songs and banks back byte for byte, and a song goes
+to MIDI and back unchanged. KF4's songs use one Midi block, no compression table and no NRPN loops: fsiopsnd restarts
+a song at its end. Buffers: 0x5000 .sq, 0x1400 .hd, 0x4B000 .bd. New songs (bgm022+) load through port_disc_add_member.
+Proved with --audio-dump (pitch by FFT per quarter second): KFTB's own instrument (a WAV, PS-ADPCM by KFTB, 45-51 dB
+against the game's own samples re-encoded) plays 441/524/661/882 Hz as written, looping; bgm003's program 4 plays
+the same MIDI an octave lower. Traps: a quick load at (0,0,0) of map 104 lands in neighbour 102 (music 11); a
+program sounds only on its splits' keys (bgm003's program 0 is drums on 60-62), silence otherwise.
