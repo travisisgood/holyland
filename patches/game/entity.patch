@@ -3217,10 +3217,14 @@ index 838be074fded678c7c2a14e01c1c2588147802f4..eddffbdbd5fe8df9942dd2a5d0d38863
  static void EntityType72_Think(void);
  
 diff --git a/src/game/entity/entity_types.c b/src/game/entity/entity_types.c
-index d96bdada0a9d06660caa93fd252c407bf4594e93..22da47a2b800816f86ac52a0ba24273fbef20171 100644
+index d96bdada0a9d06660caa93fd252c407bf4594e93..8b3a5c12d5243508081e368340d0f4141979e1cb 100644
 --- a/src/game/entity/entity_types.c
 +++ b/src/game/entity/entity_types.c
-@@ -88,60 +88,60 @@ void Entity_InitInert(Entity *entity);
+@@ -85,63 +85,64 @@ void Widdacona_Init(Entity *entity);
+ void WindElemental_Init(Entity *entity);
+ void Zombie_Init(Entity *entity);
+ void Entity_InitInert(Entity *entity);
++void ScriptedEntity_Init(Entity *entity); /* PC: game/scripted_entity.c */
  void Entity_UpdateInert();
  
  /* 0x3E6E40 [type][0] set-up, [type][1] update; types without a row act as type 0 */
@@ -3321,7 +3325,7 @@ index d96bdada0a9d06660caa93fd252c407bf4594e93..22da47a2b800816f86ac52a0ba24273f
 +    Entity_InitInert, Entity_UpdateInert, Entity_InitInert, Entity_UpdateInert,
 +    Entity_InitInert, Entity_UpdateInert, Entity_InitInert, Entity_UpdateInert,
 +    Entity_InitInert, Entity_UpdateInert, Entity_InitInert, Entity_UpdateInert,
-+    Entity_InitInert, Entity_UpdateInert, Entity_InitInert, Entity_UpdateInert,
++    Entity_InitInert, Entity_UpdateInert, ScriptedEntity_Init, EntityAi_Update, /* PC: type 95, game/scripted_entity.c */
  };
  
 -ModelInstanceBlock fire_lord_model[2] = { 0 }; /* 0x3E7140 the Fire Lord's model, copied for its two draws */

@@ -1,5 +1,5 @@
 diff --git a/src/game/script/script.c b/src/game/script/script.c
-index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592eb5fa4058 100644
+index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..1582809431626c002b2712b16166e5df9ee9773a 100644
 --- a/src/game/script/script.c
 +++ b/src/game/script/script.c
 @@ -15,8 +15,9 @@
@@ -29,7 +29,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  extern u8 recollection_pages[50];
  extern u8 game_options[];
  extern SoundLoadQueue sound_load_queue;
-@@ -43,6 +45,38 @@ static u32 *script_top;                     /* 0x4473E8 the current map's script
+@@ -43,6 +45,103 @@ static u32 *script_top;                     /* 0x4473E8 the current map's script
  static u8 shared_vars[0x400];               /* 0x1DFAFB0 the variables all threads share */
  static ScriptThread threads[24];            /* 0x1DFB3B0 */
  
@@ -50,8 +50,73 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
 +static u8 thread_is_event[24];
 +static int stepping_threads; /* Script_UpdateAll is stepping the threads */
 +
++void port_script_thread_started(int index); /* PC: game/scripted_entity.c */
++int port_script_thread_fast(int index);
++/* PC: each thread's variables go on past its 0x200 bytes (offsets 0x200 to 0x9FF) into a PC-only area, for scripts
++   converted from QuakeC (KFTB's kftb_qc.py). The disc's scripts never reach past 0x1FC (the game flags it an
++   error), so theirs are untouched. Cleared when a thread starts. */
++#define SCRIPT_LOCALS_END 0xA00
++static u8 locals_extra[24][SCRIPT_LOCALS_END - 0x200];
++
++static u8 *Script_LocalPlace(ScriptThread *thread, int offset) {
++    if (offset >= 0x200 && offset < SCRIPT_LOCALS_END) {
++        int index = (int)(thread - threads);
++
++        if (index >= 0 && index < 24) {
++            return locals_extra[index] + (offset - 0x200);
++        }
++    }
++    return thread->locals + offset;
++}
++
 +static void Script_MarkStarted(int index, int script_id) {
++    memset(locals_extra[index], 0, sizeof(locals_extra[index]));
 +    thread_is_event[index] = !stepping_threads && script_id != 0x7FFF;
++    port_script_thread_started(index); /* PC: game/scripted_entity.c: a new thread is not fast */
++}
++
++/* PC: game/scripted_entity.c. The thread being stepped (-1: none) and its argument; marks the threads running
++   `script_id` as no event (a scripted entity's AI runs all the time: quick saves need not wait for it). */
++int port_script_current_thread_index(void) {
++    return current_thread != NULL ? (int)(current_thread - threads) : -1;
++}
++
++int port_script_current_thread_argument(void) {
++    return current_thread != NULL ? current_thread->argument : 0;
++}
++
++void port_script_mark_not_event(int script_id) {
++    int i;
++
++    for (i = 0; i < 24; i++) {
++        if (threads[i].script_id == script_id) {
++            thread_is_event[i] = 0;
++        }
++    }
++}
++
++/* PC: whether one of the thread's commands is command `number` */
++static int Script_HasCommand(ScriptThread *thread, int number) {
++    int i;
++
++    for (i = 0; i < 16; i++) {
++        if (thread->commands[i].active == number) {
++            return 1;
++        }
++    }
++    return 0;
++}
++
++/* PC: whether any of the thread's commands is still running after a step */
++static int Script_AnyActive(ScriptThread *thread) {
++    int i;
++
++    for (i = 0; i < 16; i++) {
++        if (thread->commands[i].active != 0) {
++            return 1;
++        }
++    }
++    return 0;
 +}
 +
 +int Script_EventRunning(void) {
@@ -68,7 +133,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  static int Script_StartAlways(int script_id, int argument);
  static int Script_IsThreadBusy(int index);
  static int Script_FindFreeCommand(ScriptThread *thread);
-@@ -76,7 +110,7 @@ void Script_FillWords(void *dest, int count, int value) {
+@@ -76,7 +175,7 @@ void Script_FillWords(void *dest, int count, int value) {
  
  /* Gets the interpreter ready for a map's script (MapSlot.script, its address as a word): every thread is
     freed and set at the top of it, and the shared variables are cleared. */
@@ -77,7 +142,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      ScriptThread *thread;
      u8 *first_command;
      u8 *end;
-@@ -93,7 +127,7 @@ void Script_Init(s32 script_data) {
+@@ -93,7 +192,7 @@ void Script_Init(s32 script_data) {
          thread->script_id = 0;
          thread++;
          first_command += sizeof(ScriptThread);
@@ -86,7 +151,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  }
  
  /* Starts the script `script_id` in a free thread unless it is running already: looks its label (word
-@@ -120,8 +154,9 @@ int Script_Start(int script_id, int argument) {
+@@ -120,8 +219,9 @@ int Script_Start(int script_id, int argument) {
          script_error_flags[SCRIPT_ERROR_NO_FREE_THREAD] = 1;
          return 0;
      }
@@ -97,7 +162,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      thread->cursor = script_top;
      while (TRUE) {
          word = *thread->cursor;
-@@ -164,8 +199,9 @@ static int Script_StartAlways(int script_id, int argument) {
+@@ -164,8 +264,9 @@ static int Script_StartAlways(int script_id, int argument) {
          script_error_flags[SCRIPT_ERROR_NO_FREE_THREAD] = 1;
          return 0;
      }
@@ -108,7 +173,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      thread->cursor = script_top;
      while (TRUE) { // match: no end-label test here; an unknown id reads past the script
          word = *thread->cursor;
-@@ -199,7 +235,7 @@ int Script_IsRunning(int script_id) {
+@@ -199,7 +300,7 @@ int Script_IsRunning(int script_id) {
              return TRUE;
          }
          thread++;
@@ -117,7 +182,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      return FALSE;
  }
  
-@@ -216,7 +252,7 @@ static int Script_FindFreeCommand(ScriptThread *thread) {
+@@ -216,7 +317,7 @@ static int Script_FindFreeCommand(ScriptThread *thread) {
          script_error_flags[SCRIPT_ERROR_NO_FREE_COMMAND] = 1;
          return 0;
      }
@@ -126,7 +191,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  }
  
  /* Steps over one word of a script and its operands; returns where the next word is. */
-@@ -259,6 +295,7 @@ int Script_UpdateAll(void) {
+@@ -259,10 +360,29 @@ int Script_UpdateAll(void) {
      char unused[0x30]; // match: retail reserves 0x30 bytes it never uses
  
      command_count = 0;
@@ -134,7 +199,29 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      for (i = 0; i < 24; i++) {
          thread = &threads[i];
          if (thread->script_id != 0) {
-@@ -270,6 +307,7 @@ int Script_UpdateAll(void) {
+             current_thread = thread;
++            if (port_script_thread_fast(i)) {
++                /* PC: a fast thread (SetScriptFast, game/scripted_entity.c) goes on in the same frame while its
++                   commands finish as they start; a command that waits (Wait) ends its frame. A cap keeps a script
++                   with no wait from holding the game. */
++                int budget = 20000;
++
++                while (--budget > 0) {
++                    int waited = Script_HasCommand(thread, 1); /* a Wait ends the frame, finished or not */
++
++                    if (Script_StepCommands(thread) && (waited || Script_AnyActive(thread))) {
++                        break;
++                    }
++                    if (thread->script_id == 0 || !Script_Advance(thread)) {
++                        break;
++                    }
++                }
++                continue;
++            }
+             while (!Script_StepCommands(thread)) {
+                 if (!Script_Advance(thread)) {
+                     break;
+@@ -270,6 +390,7 @@ int Script_UpdateAll(void) {
              }
          }
      }
@@ -142,7 +229,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      return command_count;
  }
  
-@@ -398,8 +436,8 @@ static int Script_Advance(ScriptThread *thread) {
+@@ -398,8 +519,8 @@ static int Script_Advance(ScriptThread *thread) {
              cursor = Script_EvalSet(thread, cursor);
              break;
          case SCRIPT_WORD_HALT:
@@ -153,7 +240,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
              running = no_wait;
              started = TRUE;
              thread->commands[Script_FindFreeCommand(thread)].active = 4;
-@@ -667,14 +705,168 @@ static void Script_ReadArg(ScriptThread *thread, u32 *source, ScriptArg *result)
+@@ -667,14 +788,168 @@ static void Script_ReadArg(ScriptThread *thread, u32 *source, ScriptArg *result)
      }
  }
  
@@ -323,7 +410,18 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      switch (type) {
      case 0:
          result->value = *(s8 *)source;
-@@ -765,10 +957,12 @@ static void Script_ReadLocalVar(ScriptArg *result, ScriptThread *thread, u32 cod
+@@ -736,8 +1011,8 @@ static void Script_ReadLocalVar(ScriptArg *result, ScriptThread *thread, u32 cod
+     u16 type;
+ 
+     type = code >> 8;
+-    source = thread->locals + offset;
+-    if (offset > 0x1FC) {
++    source = Script_LocalPlace(thread, offset); /* PC: past 0x200 in the thread's extra variables */
++    if (offset > SCRIPT_LOCALS_END - 4) {
+         script_error_flags[SCRIPT_ERROR_BAD_LOCAL_VAR] = 1;
+     }
+     switch (type) {
+@@ -765,10 +1040,12 @@ static void Script_ReadLocalVar(ScriptArg *result, ScriptThread *thread, u32 cod
  /* Writes a game variable: the low byte of `code` picks the block in script_game_var_blocks, the byte above it the
     value's type. */
  static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
@@ -337,7 +435,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      type = code >> 8;
      switch (type) {
      case 0:
-@@ -784,6 +978,11 @@ static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
+@@ -784,6 +1061,11 @@ static void Script_WriteGameVar(ScriptArg *source, u32 code, int offset) {
      case SCRIPT_TYPE_FLOAT:
          *(s32 *)dest = source->value;
          break;
@@ -349,7 +447,29 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
      }
  }
  
-@@ -919,6 +1118,7 @@ int Script_StoreResult(ScriptArg *target, int value) {
+@@ -821,8 +1103,8 @@ static void Script_WriteCurrentLocalVar(ScriptArg *source, u32 code, int offset)
+     u16 type;
+ 
+     type = code >> 8;
+-    dest = current_thread->locals + offset;
+-    if (offset > 0x1FC) {
++    dest = Script_LocalPlace(current_thread, offset);
++    if (offset > SCRIPT_LOCALS_END - 4) {
+         script_error_flags[SCRIPT_ERROR_BAD_LOCAL_VAR] = 1;
+     }
+     switch (type) {
+@@ -848,8 +1130,8 @@ static void Script_WriteLocalVar(ScriptArg *source, ScriptThread *thread, u32 co
+     u16 type;
+ 
+     type = code >> 8;
+-    dest = thread->locals + offset;
+-    if (offset > 0x1FC) {
++    dest = Script_LocalPlace(thread, offset);
++    if (offset > SCRIPT_LOCALS_END - 4) {
+         script_error_flags[SCRIPT_ERROR_BAD_LOCAL_VAR] = 1;
+     }
+     switch (type) {
+@@ -919,6 +1201,7 @@ int Script_StoreResult(ScriptArg *target, int value) {
      default:
          script_error_flags[SCRIPT_ERROR_BAD_INT_TARGET] = 1;
      }
@@ -357,7 +477,7 @@ index 30e7a09cf8de4b240ae97b62c7100042383f4d5a..00424f5b5d2c70d2d0b61e7f0d89592e
  }
  
  /* The float form of Script_StoreResult: writes the bits of `value` to the variable `target` names. */
-@@ -1060,10 +1260,10 @@ void ScriptCmd_WaitForever19(void) {
+@@ -1060,10 +1343,10 @@ void ScriptCmd_WaitForever19(void) {
  void ScriptCmd_WaitForever20(void) {
  }
  
@@ -445,7 +565,7 @@ index abcc6eafddb32a44163faaa6051d0ab8b62876af..98168b1c372f86826be58aa3edee1982
      command->active = 0;
  }
 diff --git a/src/game/script/script_tables.c b/src/game/script/script_tables.c
-index 1d6ebfbbeabe340b2485e2b989f5f579b956e6f4..d20bcfb6b1a058045f00476c74afd5924bf807aa 100644
+index 1d6ebfbbeabe340b2485e2b989f5f579b956e6f4..b93226521e09fbedfc5c8a63216aef7d43e612e5 100644
 --- a/src/game/script/script_tables.c
 +++ b/src/game/script/script_tables.c
 @@ -233,6 +233,10 @@ ScriptCommandHandler script_general_command_handlers[0x64] = {
@@ -459,6 +579,41 @@ index 1d6ebfbbeabe340b2485e2b989f5f579b956e6f4..d20bcfb6b1a058045f00476c74afd592
  u8 *script_game_var_blocks[0x40] = {
      game_status, camera_state, player_state, view_ray_status,
      item_counts, trade_stock_1, trade_stock_2, trade_stock_3,
+@@ -284,7 +288,21 @@ u32 D_004335D0[0x10]                         = { 0 }; /* 0x4335D0 zero fill */
+ 
+ u32 D_00433610[0x10]                         = { 0 }; /* 0x433610 zero fill */
+ 
++/* PC: game/scripted_entity.c */
++void ScriptCmd_EntityWalkMove(ScriptThreadCommand *command);
++void ScriptCmd_EntityCanSeePlayer(ScriptThreadCommand *command);
++void ScriptCmd_GetEntityHp(ScriptThreadCommand *command);
++void ScriptCmd_SetEntityFrame(ScriptThreadCommand *command);
++void ScriptCmd_EntityFlyMove(ScriptThreadCommand *command);
++void ScriptCmd_SetScriptFast(ScriptThreadCommand *command);
++void ScriptCmd_GetScriptArgument(ScriptThreadCommand *command);
++void ScriptCmd_Floor(ScriptThreadCommand *command);
++void ScriptCmd_IntToFloat(ScriptThreadCommand *command);
++void ScriptCmd_FloatToInt(ScriptThreadCommand *command);
++void ScriptCmd_TraceLine(ScriptThreadCommand *command);
++void ScriptCmd_PrintFloat(ScriptThreadCommand *command);
+ ScriptCommandHandler script_entity_command_handlers[0x64] = {
++    /* PC: 260-271 are game/scripted_entity.c's */
+     ScriptCmd_Nop200, ScriptCmd_Nop201, ScriptCmd_Nop202, ScriptCmd_Nop203,
+     ScriptCmd_Nop204, ScriptCmd_Nop205, ScriptCmd_Nop206, ScriptCmd_Nop207,
+     ScriptCmd_Nop208, ScriptCmd_Nop209, ScriptCmd_Nop210, ScriptCmd_Nop211,
+@@ -300,9 +318,9 @@ ScriptCommandHandler script_entity_command_handlers[0x64] = {
+     ScriptCmd_GetEntityRotation, ScriptCmd_GetEntitySpawnPosition, ScriptCmd_GetEntitySpawnRotation, ScriptCmd_Distance2D,
+     ScriptCmd_Distance, ScriptCmd_SetEntityFlags, ScriptCmd_GetEntityFlags, ScriptCmd_SetEntityPosition,
+     ScriptCmd_SetEntityRotation, ScriptCmd_TrySetEntityFlag18, ScriptCmd_ClearEntityFlag18, ScriptCmd_Nop200,
+-    ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
+-    ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
+-    ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
++    ScriptCmd_EntityWalkMove, ScriptCmd_EntityCanSeePlayer, ScriptCmd_GetEntityHp, ScriptCmd_SetEntityFrame,
++    ScriptCmd_EntityFlyMove, ScriptCmd_SetScriptFast, ScriptCmd_GetScriptArgument, ScriptCmd_Floor,
++    ScriptCmd_IntToFloat, ScriptCmd_FloatToInt, ScriptCmd_TraceLine, ScriptCmd_PrintFloat,
+     ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
+     ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
+     ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200, ScriptCmd_Nop200,
 diff --git a/src/game/script/script_world.c b/src/game/script/script_world.c
 index 73a59f5a4475c4976708eec0b8bbb67ab690f0f1..ac0ad97f2f2c8b1f84797f2bcca09f787b598f32 100644
 --- a/src/game/script/script_world.c
