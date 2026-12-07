@@ -1955,7 +1955,7 @@ index bf8c6b33fb9766311b354add70cb34a9460d0813..a338aa986f8c55383bbefb2d098748e2
      }
  }
 diff --git a/src/game/player/player_update.c b/src/game/player/player_update.c
-index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833a4076870 100644
+index 0bb4b0efa70e9591ff4b71939f79236f831481a0..08799abbdf59eac71eb1ae11ee7e69d7b33b9c79 100644
 --- a/src/game/player/player_update.c
 +++ b/src/game/player/player_update.c
 @@ -8,9 +8,23 @@
@@ -2259,7 +2259,21 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  static u8 D_0057A348[8] __attribute__((section(".bss")));  /* 0x57A348 the eight bytes before the requests */
  static Unk1B1470Request bow_shot_requests[32];                     /* 0x57A350 the bow's requests, one per shot */
  
-@@ -1019,11 +1206,12 @@ void Player_HolsterWeapon(void) {
+@@ -940,6 +1127,13 @@ void Player_DrawBow(u16 held, u16 pressed) {
+     if (MODEL_CHANNEL(WEAPON_MODEL)->frame != 0 && MODEL_CHANNEL(WEAPON_MODEL)->frame < def->draw_last_frame) {
+         ModelMotion_Step(WEAPON_MODEL);
+     }
++    if (def->draw_ready_frame == 0) {
++        /* PC: a gun (a mod's shooting weapon whose draw_ready_frame is 0; every bow on the disc has 26): no draw, no
++           charge. It fires on the press, at full strength (a shot's damage is scaled by power_gauge / 5000). */
++        held &= ~attack_button;
++        player_state.power_gauge = 5000;
++        player_state.draw_motion_complete = 1;
++    }
+     if (player_state.draw_motion_complete == 0) {
+         player_state.draw_motion_complete = MODEL_CHANNEL(WEAPON_MODEL)->frame >= def->draw_ready_frame;
+     }
+@@ -1019,11 +1213,12 @@ void Player_HolsterWeapon(void) {
      ModelMotion_Step(WEAPON_MODEL);
      if (MODEL_CHANNEL(WEAPON_MODEL)->blend_left == 0) {
          Effect_FreePlayerWeaponKinds();
@@ -2274,7 +2288,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  
  int Player_CanFireAtAim(void) {
      float vec[4];
-@@ -1039,8 +1227,6 @@ int Player_CanFireAtAim(void) {
+@@ -1039,8 +1234,6 @@ int Player_CanFireAtAim(void) {
      return result;
  }
  
@@ -2283,7 +2297,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  
  void Player_UpdateWeaponAim(void) {
      float vec[4];
-@@ -1060,25 +1246,79 @@ extern f32 identity_matrix[16];
+@@ -1060,25 +1253,79 @@ extern f32 identity_matrix[16];
  
  /* the pad bits of each control */
  
@@ -2370,7 +2384,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  /* Moves the player for one frame: the pad bits in `buttons` turn, look and walk; then gravity,
     collision in steps of 25 units, landing, and the push of the floor. */
  void Player_Move(u16 buttons, u16 unused_pressed) {
-@@ -1111,6 +1351,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1111,6 +1358,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      memset(&delta, 0, sizeof(delta));
      memset(&turn, 0, sizeof(turn));
      memset(&step, 0, sizeof(step));
@@ -2378,7 +2392,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  
      platform = (MapObject *)player_previous.floor_map_object;
      if (platform != NULL && (platform->state_flags & MAP_OBJECT_IN_USE) && (MAP_OBJECT_DEF_FLAGS(platform->definition) & MAP_OBJECT_DEF_CARRIES)) {
-@@ -1167,6 +1408,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1167,6 +1415,13 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      if ((s32)(player_state.status_bits >> 35) & 1) {
          top_speed *= 1.6f;
      }
@@ -2392,7 +2406,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      if ((s32)(player_state.status_bits >> 36) & 1) {
          buttons &= look_down_button | look_up_button;
      }
-@@ -1348,13 +1596,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1348,13 +1603,54 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2447,7 +2461,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      } else {
          player_state.fall_speed = 0.0f;
      }
-@@ -1365,6 +1654,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1365,6 +1661,21 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          delta.x *= 0.5f;
          delta.y *= 0.5f;
      }
@@ -2469,7 +2483,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      player_state.rotation.y = Angle_Wrap(player_state.rotation.y + delta.y);
      player_state.rotation.x += delta.x;
      if (player_state.rotation.x > 1.012291f) {
-@@ -1405,10 +1709,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1405,10 +1716,17 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  Vector_Add(&player_state, &player_state, &delta);
              }
          }
@@ -2487,7 +2501,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
              if (player_state.floor_material == 6 && player_state.floor_map_object != 0 && ((MapObject *)player_state.floor_map_object)->definition->kind == 12) {
                  Player_FindFloorMaterial();
              }
-@@ -1421,11 +1732,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1421,11 +1739,11 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                              Sound_PlayMap(0x38);
                          }
                      }
@@ -2502,7 +2516,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
                              if (player_state.landing_dip_depth > 150.0f) {
                                  player_state.landing_dip_depth = 150.0f;
                              }
-@@ -1440,6 +1751,10 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1440,6 +1758,10 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
                  player_state.airborne_start_y = player_previous.position.y;
              }
          }
@@ -2513,7 +2527,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
          if (player_state.map_index == 0xFFFF) {
              player_state.map_index = 0;
              player_state.record_flag_block = 0;
-@@ -1447,7 +1762,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1447,7 +1769,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
      }
  
      if ((s32)(player_state.status_bits >> 37) & 1) {
@@ -2522,7 +2536,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
          if (player_state.landing_dip_frame++ >= player_state.landing_dip_frames) {
              player_state.status_bits &= ~PLAYER_FLAG_37;
              player_state.landing_dip_offset = 0.0f;
-@@ -1500,7 +1815,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1500,7 +1822,8 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
          }
      }
  
@@ -2532,7 +2546,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          Player_UpdateDying();
-@@ -1509,7 +1825,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
+@@ -1509,7 +1832,7 @@ void Player_Move(u16 buttons, u16 unused_pressed) {
  
  /* What the ground under the player does to him: death, poison (by chance or at once), damage, or experience. */
  void Player_ApplyGroundEffects(void) {
@@ -2541,7 +2555,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
          player_state.hp_now = 0;
          player_state.hp_bar_level = 0;
          if (player_state.death_timer == 0) {
-@@ -1575,10 +1891,11 @@ void Player_TakeFallDamage(float speed) {
+@@ -1575,10 +1898,11 @@ void Player_TakeFallDamage(float speed) {
      if (player_state.stepped_on_entity != 0) {
          amount = amount * 60 / 100;
      } else if ((player_state.status_bits >> 38 & 1) == 1) {
@@ -2554,7 +2568,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      if (amount > 0) {
          Player_TakeDamage(amount);
          if (player_state.equipment[EQUIP_BOOT] != ITEM_WORN_INDEX(ITEM_ABSORPTION_BOOTS)) {
-@@ -1608,7 +1925,7 @@ void Player_StopWalking(void) {
+@@ -1608,7 +1932,7 @@ void Player_StopWalking(void) {
      player_state.look_speed = 0.0f;
      player_state.turn_speed = 0.0f;
      player_state.stride_phase = 0;
@@ -2563,7 +2577,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
  }
  
  /* The breath bar under water (status bit 39, which Player_CollideWithMap sets while the water surface, strip
-@@ -1623,7 +1940,7 @@ void Player_UpdateBreath(void) {
+@@ -1623,7 +1947,7 @@ void Player_UpdateBreath(void) {
      int filled;
  
      player = &player_state;
@@ -2572,7 +2586,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      is_set = (player->status_bits >> 39) & 1;
      if (is_set != was_set) {
          if (is_set != 0) {
-@@ -1830,7 +2147,7 @@ void Player_UpdateStatus(void) {
+@@ -1830,7 +2154,7 @@ void Player_UpdateStatus(void) {
  
      if (player_state.death_timer == 0 && player_state.item_action_step == 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
@@ -2581,7 +2595,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
              if (player_state.power_gauge < 0) {
                  player_state.power_gauge = 0;
              }
-@@ -1842,7 +2159,7 @@ void Player_UpdateStatus(void) {
+@@ -1842,7 +2166,7 @@ void Player_UpdateStatus(void) {
                      if (rate < 20) {
                          rate = 20;
                      }
@@ -2590,7 +2604,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
                      if (player_state.power_gauge > GAUGE_FULL) {
                          player_state.power_gauge = GAUGE_FULL;
                      }
-@@ -1854,6 +2171,10 @@ void Player_UpdateStatus(void) {
+@@ -1854,6 +2178,10 @@ void Player_UpdateStatus(void) {
          } else {
              player_state.power_gauge = 0;
          }
@@ -2601,7 +2615,7 @@ index 0bb4b0efa70e9591ff4b71939f79236f831481a0..c9c3bdb8cc4a77c4f83505a975321833
      }
      if (player_state.death_timer == 0 && player_state.charging_magic != 0) {
          if ((s32)(player_state.status_bits >> 35) & 1) {
-@@ -1887,6 +2208,12 @@ void Player_UpdateStatus(void) {
+@@ -1887,6 +2215,12 @@ void Player_UpdateStatus(void) {
      }
      if ((u16)player_state.timed_flags[5] != 0) {
          player_state.magic_gauge = 0;

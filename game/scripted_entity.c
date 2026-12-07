@@ -31,6 +31,8 @@
 #include "entity/entity.h"
 #include "player/player.h"
 #include "script/script.h"
+#include "collision/collision.h"
+#include "map/map.h"
 #include "port/platform.h"
 
 extern PlayerState player_state;
@@ -134,6 +136,35 @@ static void heading_vector(f32 heading, f32 *out) {
     sceVu0ApplyMatrix(out, matrix, v);
 }
 
+extern MapSlot map_slots[2];
+
+/* Whether (x, z) lies within the box of a piece of a loaded map that things collide with. A move that would leave
+   the entity outside every one has left the world (a gap in a map's walls, or no map there): Quake's world is
+   solid, so such a move is refused (the Quake dog that missed a leap fell out of map 104 without it). */
+static int over_world(const f32 *p) {
+    int map, i;
+
+    for (map = 0; map < 2; map++) {
+        MapSlot *slot = &map_slots[map];
+        MapRecordBounds *record;
+
+        if (slot->loaded == 0) {
+            continue;
+        }
+        record = (MapRecordBounds *)slot->records;
+        for (i = 0; i < slot->header->record_count; i++, record++) {
+            if ((record->record_flags & 0x40000000) || record->collision_mesh_index == 0xFFFF) {
+                continue;
+            }
+            if (record->lowest[0] <= p[0] && p[0] <= record->highest[0] && record->lowest[2] <= p[2] &&
+                p[2] <= record->highest[2]) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void collide(Entity *entity) {
     EntityCollision_WalkAgainstMap(entity);
     EntityCollision_WalkAgainstObjects(entity);
@@ -161,7 +192,8 @@ void ScriptCmd_EntityWalkMove(ScriptThreadCommand *raw) {
         dx = pos[0] - want[0];
         dz = pos[2] - want[2];
         /* all or nothing: pushed back off the line by more than a hundredth of the step, or stopped at a ledge */
-        if (dx * dx + dz * dz > 0.0001f * command->b.value * command->b.value + 0.01f || ENTITY_FLAG_BITS(entity)->bit52) {
+        if (dx * dx + dz * dz > 0.0001f * command->b.value * command->b.value + 0.01f || ENTITY_FLAG_BITS(entity)->bit52 ||
+            !over_world(pos)) {
             pos[0] = old[0], pos[1] = old[1], pos[2] = old[2];
         } else {
             moved = 1;
@@ -234,6 +266,11 @@ void ScriptCmd_EntityFlyMove(ScriptThreadCommand *raw) {
         pos[1] += command->b.value;
         pos[2] += command->c.value;
         collide(entity);
+        if (!over_world(pos)) { /* out of the world: held at its edge, it falls back onto the floor it left */
+            pos[0] = entity->prev_position[0];
+            pos[2] = entity->prev_position[2];
+            collide(entity);
+        }
         on_ground = command->b.value >= 0.0f && ENTITY_FLAG_BITS(entity)->bit44;
     }
     Script_StoreResult(&command->result, on_ground);
