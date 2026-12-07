@@ -278,3 +278,25 @@ Proved with --audio-dump (pitch by FFT per quarter second): KFTB's own instrumen
 against the game's own samples re-encoded) plays 441/524/661/882 Hz as written, looping; bgm003's program 4 plays
 the same MIDI an octave lower. Traps: a quick load at (0,0,0) of map 104 lands in neighbour 102 (music 11); a
 program sounds only on its splits' keys (bgm003's program 0 is drums on 60-62), silence otherwise.
+
+**The DLC night** (2026-12-06/07, KFTB 1e3a0e4 to 74a32c5; Holyland fe43bdbd). Framing (Travis): commissioned to make
+the PC port and a DLC for it. KFTB's docs/DLC.md has what goes where and the free numbers; findings:
+- Saves keep per-map state (map_script_flags, entry flags and counters, pickups, dropped items, object marks) only
+  for maps 0-44 and 90-116 (Game_WriteSaveImage's two copies of each array): a DLC map whose state lasts is 90-94.
+- Characters: entity type 15, chr.prm row 100 + g uses entity_group_state[g] and Recollection page g (messages
+  3000 + 50g: descriptions 0-2, lines 3-48, name 49). Free: rows 139, 141, 144-149. Game_MarkMessageHeard has no
+  bounds check: ShowMessageBox of an id outside 2951-5499 writes outside recollection_flags; the game does it once
+  (map 000, message 60: group 42's byte 0x31 and page 42's heard byte 6). IsEntityFacing asks that the character
+  faces the player.
+- Shops: trade values live in the executable (game/data/data.c trade_values_1-6); Holyland's mods now set them
+  from trade.json. Stocks are trade_stock_1-5 (saved); OpenTrade(N) uses values N and stock N + 1; an item whose
+  menu state has bit 1 is never listed. Proved: 40 gold Shells, 5000 -> 4960.
+- Magic: magic.prm 256 rows x 0x110; the player's 30 spells are rows 1-90, fixed in the save; rows with nothing past
+  the name are 114, 117, 118, 163. A shooting weapon's shot is its second_magic_id row (damage the weapon's).
+- Effect lights (kinds 91, 92: LinkedPoint radius 100 x scale_z, colour keys) are all made at run time; no map
+  object's animation starts one.
+- Map_BuildModels' retail bug: the object-model walk advances only past models some object uses, so a map with an
+  unused object model misreads (or crashes on) the ones after it. The disc's maps use every model; KFTB takes unused
+  ones out. A map object's model is its record's (0x32), not its kind's.
+- KF4.DAT's table has room for 46 added files (port_disc_add_member), and the game reads it into a fixed buffer.
+- Proposed, not done: a save appendix in the port for more DLC maps' state and DLC shops of their own.
